@@ -258,7 +258,7 @@ function roundedPoly(pts, r) {
  * 自販機本体（左側面が見える立体イラスト）。強化による見た目の変化はなし。
  * 本体の外形は側面と前面を 1 本の輪郭で描き、角はすべて同じ半径で丸める。
  */
-export function machineSVG(machine, { compact = false } = {}) {
+export function machineSVG(machine, { compact = false, light = null } = {}) {   // light：'night' | 'evening'（設置場所の背景で灯りを付ける）
   const id = nid();
   const model = MACHINE_MODELS[machine.modelId];
   const cols = model.cols, rows = Math.ceil(machine.slots.length / cols);
@@ -304,8 +304,10 @@ export function machineSVG(machine, { compact = false } = {}) {
 
   return `<svg class="machine" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(machine.name)}">
   <defs><clipPath id="${id}w"><rect x="${wx}" y="${wy}" width="${ww}" height="${wh}" rx="${R}"/></clipPath>
-    <clipPath id="${id}b"><path d="${body}"/></clipPath></defs>
-  <ellipse cx="${fx + fw / 2 - D / 2}" cy="${bottom + 18}" rx="${fw / 2 + D}" ry="11" fill="#1d2b55" opacity=".16"/>
+    <clipPath id="${id}b"><path d="${body}"/></clipPath>
+    ${light ? `<filter id="${id}g" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="10"/></filter>` : ''}</defs>
+  <ellipse cx="${fx + fw / 2 - D / 2}" cy="${bottom + 18}" rx="${fw / 2 + D}" ry="11" fill="#0e1633" opacity="${light === 'night' ? 0.4 : 0.16}"/>
+  ${light === 'night' ? `<ellipse cx="${fx + fw / 2 - D / 2}" cy="${bottom + 14}" rx="${fw / 2 - 10}" ry="6" fill="#0e1633" opacity=".35"/>` : ''}
   ${foot(fx - D + 4, bottom - 18, 26, 26, '#2b3352')}
   ${foot(fx + fw - 40 - D, bottom - 18, 26, 26, '#2b3352')}
   ${foot(fx + 6, bottom - 6, 32, 22, '#3b4466')}
@@ -319,16 +321,20 @@ export function machineSVG(machine, { compact = false } = {}) {
   </g>
   <path d="M${fx} ${fy}V${bottom}" stroke="${O}" stroke-width="3" clip-path="url(#${id}b)"/>
   <path d="${body}" fill="none" stroke="${O}" ${sw}/>
+  ${light ? `<path d="${body}" fill="${light === 'night' ? '#0f1a45' : '#5a2a3a'}" opacity="${light === 'night' ? 0.34 : 0.12}"/>
+    <rect x="${wx - 10}" y="${wy - 10}" width="${ww + 20}" height="${wh + 20}" rx="${R + 6}" fill="#fff3c0" opacity="${light === 'night' ? 1 : 0.5}" filter="url(#${id}g)"/>
+    <rect x="${fx + 12}" y="${fy + 12}" width="${fw - 24}" height="46" rx="${R}" fill="${B}" opacity="${light === 'night' ? 0.9 : 0.5}" filter="url(#${id}g)"/>` : ''}
   <rect x="${fx + 12}" y="${fy + 12}" width="${fw - 24}" height="46" rx="${R}" fill="${B}" stroke="${O}" ${sw}/>
   <path d="M${fx + 120} ${fy + 13.5}h34l-26 43h-34zM${fx + 166} ${fy + 13.5}h12l-26 43h-12z" fill="#fff" opacity=".22"/>
   <g transform="translate(${fx + fw / 2} ${fy + 35})" stroke="${O}" stroke-width="2.2" stroke-linejoin="round">
     <path d="M-9 -8h18l-2.5 19h-13z" fill="#fff"/><path d="M-11 -12h22v4h-22z" fill="#fff"/><path d="M2 -12l3-6" fill="none" stroke-linecap="round"/>
     <path d="M-7.5 -1h15" stroke="${B}" stroke-width="3"/>
   </g>
-  <rect x="${wx - 2}" y="${wy - 2}" width="${ww + 4}" height="${wh + 4}" rx="${R}" fill="#dfe9f4" stroke="${O}" ${sw}/>
+  <rect x="${wx - 2}" y="${wy - 2}" width="${ww + 4}" height="${wh + 4}" rx="${R}" fill="${light === 'night' ? '#fbf6e2' : '#dfe9f4'}" stroke="${O}" ${sw}/>
   <g clip-path="url(#${id}w)">${cells}
     <path d="M${wx} ${wy}h70L${wx + 20} ${wy + wh}h-20z" fill="#fff" opacity=".35"/>
     <path d="M${wx + 84} ${wy}h18L${wx + 52} ${wy + wh}h-18z" fill="#fff" opacity=".28"/>
+    ${light === 'night' ? `<rect x="${wx}" y="${wy}" width="${ww}" height="${wh}" fill="#fff4c8" opacity=".14"/><rect x="${wx}" y="${wy}" width="${ww}" height="5" fill="#fffbe8" opacity=".9"/>` : ''}
   </g>
   <rect x="${wx - 2}" y="${wy - 2}" width="${ww + 4}" height="${wh + 4}" rx="${R}" fill="none" stroke="${O}" ${sw}/>
   <rect x="${wx + ww + 10}" y="${wy + 14}" width="16" height="44" rx="${R}" fill="#3b4466" stroke="${O}" stroke-width="2.4"/>
@@ -375,64 +381,226 @@ function weatherOverlay(w) {
 const cloud = (x, y, k, op) => `<g transform="translate(${x} ${y}) scale(${k})" fill="#fff" opacity="${op}">
   <circle cx="0" cy="0" r="22"/><circle cx="26" cy="-10" r="28"/><circle cx="56" cy="0" r="22"/><rect x="0" y="0" width="56" height="22"/></g>`;
 
+/** 背景の街並み。viewBox 900x560、地面は y=470。スマホでは中央（x 250〜650）あたりが見える */
+const GROUND = {
+  residential: { day: '#d9d3cb', night: '#3d4566', line: '#c9c2b8' },
+  station:     { day: '#e3ddd2', night: '#434a6b', line: '#cfc7ba' },
+  office:      { day: '#d6dbe2', night: '#3b4466', line: '#c3cad4' },
+  park:        { day: '#e8dcc3', night: '#474a64', line: '#d6c7a8' },
+  tourist:     { day: '#dcd4c6', night: '#43465f', line: '#c6bcab' },
+  school:      { day: '#dedad3', night: '#40476a', line: '#cbc5bb' },
+};
+/** 地面の色（ページの下の余白も同じ色にする） */
+export const groundColor = (loc, tod = timeOfDay()) => (GROUND[loc] || GROUND.residential)[tod === 'night' ? 'night' : 'day'];
+
+function scenePalette(tod) {
+  const night = tod === 'night';
+  return night
+    ? { night, far: '#2c3a6e', far2: '#34447a', b1: '#3b4c86', b2: '#33437b', b3: '#2a3768', glass: '#2d3c70', win: '#ffd76a', winOff: '#25305a',
+        roof: '#232e58', roof2: '#4a3456', wall: '#46578f', tree1: '#2f6b55', tree2: '#24574a', trunk: '#3b3346', pole: '#2a3156', wire: '#1c2346',
+        fence: '#6f7fb2', mount: '#2b3866', mount2: '#33427a' }
+    : { night, far: '#cfe3f5', far2: '#bcd6ee', b1: '#eef6fd', b2: '#c6dff4', b3: '#a9cbe9', glass: '#9cc8ee', win: '#8ec3ec', winOff: '#8ec3ec',
+        roof: '#6f86b3', roof2: '#e07a68', wall: '#fbf4e8', tree1: '#8fd36e', tree2: '#5fbb58', trunk: '#9a6b45', pole: '#8d8f99', wire: '#5b6070',
+        fence: '#ffffff', mount: '#a8cfe8', mount2: '#8fbfe0' };
+}
+
+// ---------- 部品 ----------
+const rnd = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+/** 窓のマス目。夜は一部だけ明かりがつく */
+function windows(P, x, y, cols, rows, w, h, gx, gy, seed = 0, rx = 1.5) {
+  let s = '';
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+    const on = !P.night || rnd(seed + i * 7 + j * 13) > 0.45;
+    s += `<rect x="${x + j * (w + gx)}" y="${y + i * (h + gy)}" width="${w}" height="${h}" rx="${rx}" fill="${on ? P.win : P.winOff}"${!P.night && rnd(seed + i + j * 3) > 0.7 ? ' opacity=".75"' : ''}/>`;
+  }
+  return s;
+}
+/** 夜の光のにじみ */
+const glow = (P, cx, cy, r, c = '#ffe9a8', op = 0.55) => (P.night ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${c}" opacity="${op}" filter="url(#__blur)"/>` : '');
+/** 街灯（夜は灯りと地面の光） */
+function lamp(P, x, top = 330, flip = false) {
+  const d = flip ? -1 : 1;
+  return `${P.night ? `<ellipse cx="${x + 22 * d}" cy="478" rx="70" ry="12" fill="#ffe6a0" opacity=".35" filter="url(#__blur)"/>
+      <path d="M${x + 22 * d - 6} ${top + 10}L${x + 22 * d - 60} 476h120z" fill="#fff1c2" opacity=".12"/>` : ''}
+    <rect x="${x - 2.5}" y="${top}" width="5" height="${470 - top}" fill="${P.pole}"/>
+    <path d="M${x} ${top + 4}q${12 * d} -10 ${22 * d} 0" stroke="${P.pole}" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <rect x="${x + 22 * d - 9}" y="${top + 2}" width="18" height="8" rx="3" fill="${P.night ? '#fff4cc' : '#e9edf3'}" stroke="${P.pole}" stroke-width="2"/>
+    ${glow(P, x + 22 * d, top + 8, 22, '#fff0b8', 0.8)}`;
+}
+/** 電柱 */
+const pole = (P, x, top = 150) => `<rect x="${x - 4}" y="${top}" width="8" height="${470 - top}" fill="${P.pole}"/>
+  <rect x="${x - 22}" y="${top + 16}" width="44" height="5" rx="2" fill="${P.pole}"/><rect x="${x - 16}" y="${top + 34}" width="32" height="4" rx="2" fill="${P.pole}"/>
+  <rect x="${x + 4}" y="${top + 70}" width="12" height="16" rx="2" fill="${P.pole}"/>`;
+/** 電柱の間の電線（たるみ付き） */
+function wires(P, xs, top = 150) {
+  let s = '';
+  for (let i = 0; i < xs.length - 1; i++) {
+    const a = xs[i], b = xs[i + 1], m = (a + b) / 2;
+    for (const [dy, sag] of [[18, 26], [24, 30], [36, 22]]) s += `<path d="M${a} ${top + dy}Q${m} ${top + dy + sag} ${b} ${top + dy}" stroke="${P.wire}" stroke-width="1.6" fill="none" opacity=".8"/>`;
+  }
+  return s;
+}
+/** 木 */
+const tree = (P, x, base, r, k = 0) => `<rect x="${x - r * 0.12}" y="${base - r * 1.2}" width="${r * 0.24}" height="${r * 1.2}" fill="${P.trunk}"/>
+  <circle cx="${x}" cy="${base - r * 1.55}" r="${r}" fill="${P.tree2}"/><circle cx="${x - r * 0.45}" cy="${base - r * 1.25}" r="${r * 0.62}" fill="${P.tree2}"/>
+  <circle cx="${x + r * 0.5}" cy="${base - r * 1.3}" r="${r * 0.58}" fill="${P.tree2}"/><circle cx="${x - r * 0.25}" cy="${base - r * 1.85}" r="${r * 0.5}" fill="${P.tree1}"/>
+  ${k ? `<circle cx="${x + r * 0.35}" cy="${base - r * 1.65}" r="${r * 0.28}" fill="${P.tree1}"/>` : ''}`;
+/** 切妻屋根の家 */
+function house(P, x, w, h, roof, seed) {
+  const y = 470 - h;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${P.night ? P.b1 : P.wall}"/>
+    <path d="M${x - 10} ${y + 2}L${x + w / 2} ${y - w * 0.32}L${x + w + 10} ${y + 2}z" fill="${roof}"/>
+    <path d="M${x - 10} ${y + 2}h${w + 20}" stroke="${P.night ? '#1b2346' : '#4c5a80'}" stroke-width="3" opacity=".35"/>
+    ${windows(P, x + 14, y + 18, Math.max(1, Math.floor((w - 20) / 34)), Math.max(1, Math.floor((h - 40) / 40)), 22, 18, 12, 22, seed, 2)}
+    <rect x="${x + w - 30}" y="${470 - 34}" width="18" height="34" rx="2" fill="${P.night ? '#2a3360' : '#b98f6a'}"/>`;
+}
+/** ビル（窓のマス目付き） */
+function tower(P, x, top, w, c, seed, opts = {}) {
+  const cols = Math.max(2, Math.floor((w - 16) / (opts.ww || 14 + 6)));
+  const rows = Math.floor((470 - top - 20) / ((opts.wh || 10) + (opts.gy || 8)));
+  return `<rect x="${x}" y="${top}" width="${w}" height="${470 - top}" fill="${c}"/>
+    ${opts.cap ? `<rect x="${x - 4}" y="${top - 6}" width="${w + 8}" height="8" fill="${P.roof}"/>` : ''}
+    ${opts.antenna ? `<rect x="${x + w / 2 - 1.5}" y="${top - 36}" width="3" height="36" fill="${P.pole}"/>${P.night ? `<circle cx="${x + w / 2}" cy="${top - 36}" r="3" fill="#ff6b6b"/>` : ''}` : ''}
+    ${windows(P, x + 8, top + 12, cols, rows, opts.ww || 14, opts.wh || 10, 6, opts.gy || 8, seed)}`;
+}
+/** 遠くの低い街並み（シルエット） */
+const farCity = (P, y0 = 360) => Array.from({ length: 16 }, (_, i) => {
+  const w = 40 + rnd(i) * 50, h = 40 + rnd(i + 9) * 90, x = i * 58 - 10;
+  return `<rect x="${x}" y="${y0 - h + 110}" width="${w}" height="${h}" fill="${i % 2 ? P.far : P.far2}"/>`;
+}).join('');
+/** 地面：歩道（タイル）と縁石 */
+function ground(P, loc) {
+  const g = GROUND[loc] || GROUND.residential;
+  const base = P.night ? g.night : g.day, line = P.night ? '#000' : g.line;
+  let s = `<rect y="468" width="900" height="92" fill="${base}"/>`;
+  s += `<rect y="466" width="900" height="8" fill="${P.night ? '#555d80' : '#c4bcb0'}"/>`;          // 縁石
+  if (loc === 'park') {
+    s += `<path d="M0 500q450 -16 900 0V560H0z" fill="${P.night ? '#3f5a52' : '#a7d98b'}" opacity=".55"/>`;
+    s += Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 47) % 900}" cy="${480 + (i * 13) % 70}" r="${1.5 + (i % 3)}" fill="${line}" opacity="${P.night ? 0.15 : 0.5}"/>`).join('');
+  } else {
+    const tile = loc === 'station' || loc === 'office' ? 45 : 60;
+    s += Array.from({ length: Math.ceil(900 / tile) + 1 }, (_, i) => `<rect x="${i * tile}" y="474" width="1.5" height="86" fill="${line}" opacity="${P.night ? 0.12 : 0.9}"/>`).join('');
+    s += [505, 535].map((y) => `<rect y="${y}" width="900" height="1.5" fill="${line}" opacity="${P.night ? 0.12 : 0.9}"/>`).join('');
+    if (loc === 'station') s += `<rect y="478" width="900" height="10" fill="#f2c12e" opacity="${P.night ? 0.5 : 0.85}"/>${Array.from({ length: 60 }, (_, i) => `<circle cx="${i * 15 + 7}" cy="483" r="1.6" fill="#c99a12" opacity=".7"/>`).join('')}`;
+    if (loc === 'tourist') s += Array.from({ length: 14 }, (_, i) => `<rect x="${i * 66 + 8}" y="476" width="58" height="26" rx="3" fill="${line}" opacity="${P.night ? 0.1 : 0.45}"/>`).join('');
+  }
+  s += `<circle cx="760" cy="520" r="14" fill="none" stroke="${line}" stroke-width="2.5" opacity="${P.night ? 0.2 : 0.9}"/>`;      // マンホール
+  return s;
+}
+
+// ---------- エリアごとの景色（地面より奥） ----------
 function townLayer(loc, P) {
-  const win = (x, y, cols, rowsN, ww = 14, hh = 12, g = 8) => {
-    let s = '';
-    for (let i = 0; i < rowsN; i++) for (let j = 0; j < cols; j++)
-      if (!P.night || (i * 5 + j * 3 + x) % 3) s += `<rect x="${x + j * (ww + g)}" y="${y + i * (hh + g)}" width="${ww}" height="${hh}" rx="2" fill="${P.win}"/>`;
-    return s;
-  };
-  const block = (x, y, w, c, rows, cols) => `<rect x="${x}" y="${y}" width="${w}" height="${470 - y}" rx="4" fill="${c}"/>${win(x + 12, y + 14, cols, rows)}`;
   switch (loc) {
-    case 'station': return `${block(40, 260, 150, P.b2, 6, 6)}${block(700, 250, 170, P.b2, 6, 7)}
-      <rect x="250" y="330" width="400" height="140" rx="6" fill="${P.b1}"/><rect x="230" y="318" width="440" height="18" rx="8" fill="${P.roof}"/>
-      <rect x="410" y="270" width="80" height="60" rx="6" fill="${P.b1}"/><circle cx="450" cy="300" r="18" fill="#fff" stroke="${P.roof}" stroke-width="4"/>
-      <path d="M450 300v-10M450 300l7 4" stroke="${P.roof}" stroke-width="3" stroke-linecap="round"/>${win(268, 352, 6, 3, 18, 14, 10)}${win(500, 352, 6, 3, 18, 14, 10)}`;
-    case 'office': return `${block(20, 150, 130, P.b2, 15, 5)}${block(170, 210, 110, P.b1, 12, 4)}${block(600, 120, 140, P.b2, 16, 5)}${block(760, 220, 120, P.b1, 11, 4)}${block(320, 250, 100, P.b2, 10, 4)}${block(470, 230, 100, P.b1, 11, 4)}`;
-    case 'park': return `${block(60, 300, 120, P.b2, 5, 4)}${block(720, 290, 140, P.b2, 5, 5)}
-      ${[220, 330, 560, 660].map((x, i) => `<rect x="${x - 7}" y="${360 + (i % 2) * 10}" width="14" height="${110 - (i % 2) * 10}" fill="#9a6b45"/><circle cx="${x}" cy="${340 + (i % 2) * 10}" r="${52 - (i % 2) * 8}" fill="${P.tree2}"/><circle cx="${x - 16}" cy="${326 + (i % 2) * 10}" r="22" fill="${P.tree1}"/>`).join('')}`;
-    case 'tourist': return `${block(30, 300, 140, P.b2, 5, 5)}${block(730, 300, 140, P.b2, 5, 5)}
-      <rect x="330" y="350" width="240" height="120" fill="${P.night ? '#7a3a3a' : '#e0614f'}"/>
-      <path d="M290 356h320l-36-34H326zM336 314h228l-28-30H364zM376 280h148l-20-24H396z" fill="${P.night ? '#2a2f4d' : '#4a4f6a'}"/>
-      ${[230, 270, 630, 670].map((x) => `<rect x="${x - 1.5}" y="330" width="3" height="16" fill="#555"/><ellipse cx="${x}" cy="360" rx="14" ry="18" fill="${P.night ? '#ffbf5f' : '#ff8f6b'}"/>`).join('')}`;
-    case 'school': return `${block(40, 290, 140, P.b2, 6, 5)}${block(740, 280, 130, P.b2, 6, 5)}
-      <rect x="230" y="300" width="440" height="170" rx="6" fill="${P.b1}"/><rect x="410" y="240" width="80" height="64" rx="6" fill="${P.b1}"/>
-      <circle cx="450" cy="272" r="20" fill="#fff" stroke="${P.roof}" stroke-width="4"/><path d="M450 272v-11M450 272l8 4" stroke="${P.roof}" stroke-width="3" stroke-linecap="round"/>
-      ${win(250, 322, 7, 3, 16, 16, 7)}${win(505, 322, 7, 3, 16, 16, 7)}`;
-    default: return [[30, 330, 130], [180, 312, 140], [560, 326, 130], [710, 300, 160]].map(([x, y, w], i) => `
-      <rect x="${x}" y="${y}" width="${w}" height="${470 - y}" fill="${i % 2 ? P.b2 : P.b1}"/>
-      <path d="M${x - 12} ${y + 4}L${x + w / 2} ${y - 46}L${x + w + 12} ${y + 4}z" fill="${i % 2 ? P.roof : P.roof2}"/>
-      ${win(x + 18, y + 22, Math.floor((w - 20) / 34), 3, 22, 18, 12)}`).join('') + `${[360, 470].map((x) => `<rect x="${x}" y="380" width="70" height="90" fill="${P.b2}"/>`).join('')}`;
+    case 'station': {
+      const train = Array.from({ length: 6 }, (_, i) => {
+        const x = -40 + i * 168;
+        return `<rect x="${x}" y="196" width="160" height="40" rx="8" fill="${P.night ? '#c9d3ea' : '#f4f7fb'}"/>
+          <rect x="${x}" y="226" width="160" height="5" fill="#3d8ef5"/><rect x="${x}" y="231" width="160" height="3" fill="#2fae55"/>
+          ${windows(P, x + 10, 204, 6, 1, 18, 13, 6, 0, i * 5, 2)}`;
+      }).join('');
+      return `${farCity(P)}
+        ${tower(P, 40, 150, 150, P.b2, 3, { cap: true })}${tower(P, 700, 130, 170, P.b2, 7, { cap: true, antenna: true })}
+        ${glow(P, 450, 215, 160, '#cfe1ff', 0.18)}
+        ${train}
+        <rect x="0" y="236" width="900" height="16" fill="${P.night ? '#4a5582' : '#9aa6bd'}"/><rect x="0" y="252" width="900" height="6" fill="${P.night ? '#3a4470' : '#7f8ba3'}"/>
+        ${[60, 300, 540, 780].map((x) => `<rect x="${x}" y="258" width="22" height="212" fill="${P.night ? '#3d4776' : '#a9b4c8'}"/>`).join('')}
+        ${[120, 360, 600, 840].map((x) => `<rect x="${x - 2}" y="150" width="4" height="86" fill="${P.pole}"/><rect x="${x - 18}" y="160" width="36" height="3" fill="${P.pole}"/>`).join('')}
+        <path d="M0 166H900" stroke="${P.wire}" stroke-width="1.5" opacity=".7"/>
+        <rect x="230" y="300" width="440" height="170" rx="6" fill="${P.b1}"/><rect x="210" y="290" width="480" height="16" rx="6" fill="${P.roof}"/>
+        <rect x="390" y="304" width="120" height="34" rx="6" fill="${P.night ? '#fff4cc' : '#ffffff'}" stroke="${P.roof}" stroke-width="3"/>
+        <text x="450" y="330" text-anchor="middle" font-size="20" font-weight="900" fill="${P.roof}" font-family="'Hiragino Sans','Noto Sans JP',sans-serif">駅</text>
+        ${glow(P, 450, 321, 70, '#fff3c4', 0.5)}
+        ${windows(P, 250, 352, 6, 3, 18, 18, 10, 12, 11, 2)}${windows(P, 520, 352, 6, 3, 18, 18, 10, 12, 21, 2)}
+        <rect x="415" y="400" width="70" height="70" fill="${P.night ? '#ffe7a3' : '#cfe3f7'}"/>
+        ${lamp(P, 215, 330)}${lamp(P, 685, 330, true)}`;
+    }
+    case 'office':
+      return `${farCity(P, 330)}
+        ${tower(P, -10, 90, 140, P.b3, 1, { cap: true })}
+        ${tower(P, 150, 40, 120, P.glass, 2, { antenna: true, ww: 10, wh: 12, gy: 6 })}
+        ${tower(P, 290, 120, 110, P.b2, 3, { cap: true })}
+        ${tower(P, 420, 70, 130, P.glass, 4, { ww: 10, wh: 12, gy: 6 })}
+        <path d="M420 70l130 0l-130 120z" fill="#fff" opacity="${P.night ? 0.05 : 0.25}"/>
+        ${tower(P, 570, 20, 120, P.b3, 5, { antenna: true, cap: true })}
+        ${tower(P, 710, 100, 120, P.glass, 6, { ww: 10, wh: 12, gy: 6 })}
+        ${tower(P, 840, 150, 90, P.b2, 7, { cap: true })}
+        <g stroke="${P.night ? '#c99a2e' : '#f2b233'}" stroke-width="4" fill="none"><path d="M770 100V0M770 6H880M770 6L700 30"/><path d="M760 100h20"/></g>
+        ${P.night ? `<circle cx="770" cy="2" r="3" fill="#ff6b6b"/>` : ''}
+        ${[260, 640].map((x) => `<rect x="${x - 26}" y="440" width="52" height="30" rx="4" fill="${P.night ? '#3a4470' : '#cfd6df'}"/>${tree(P, x, 440, 22)}`).join('')}
+        ${lamp(P, 205, 320)}${lamp(P, 700, 320, true)}`;
+    case 'park':
+      return `<path d="M-20 380Q160 250 360 330T760 300T940 330V470H-20z" fill="${P.mount2}"/>
+        <path d="M-20 420Q220 330 450 390T940 380V470H-20z" fill="${P.night ? '#2f5049' : '#b7e3a1'}"/>
+        ${tree(P, 90, 470, 62, 1)}${tree(P, 230, 470, 48)}${tree(P, 520, 470, 70, 1)}${tree(P, 700, 470, 56)}${tree(P, 850, 470, 60, 1)}
+        <g fill="none" stroke="${P.night ? '#8f9cc8' : '#f07b5a'}" stroke-width="6" stroke-linecap="round"><path d="M600 470V380M640 470V380M592 380h56"/></g>
+        <path d="M612 380v40M628 380v40" stroke="${P.pole}" stroke-width="2"/><rect x="606" y="418" width="28" height="5" rx="2" fill="${P.night ? '#6c7bb0' : '#3d8ef5'}"/>
+        <path d="M300 470v-20h70v20M296 450h78" stroke="${P.night ? '#7b6a8a' : '#a8764d'}" stroke-width="6" fill="none" stroke-linecap="round"/>
+        <rect x="0" y="452" width="900" height="18" rx="8" fill="${P.night ? '#2e5a4b' : '#79c766'}"/>
+        ${lamp(P, 260, 320)}${lamp(P, 650, 320, true)}`;
+    case 'tourist': {
+      const lanterns = Array.from({ length: 11 }, (_, i) => {
+        const x = 40 + i * 82, y = 168 + Math.sin((i / 10) * Math.PI) * 34;
+        return `${glow(P, x, y + 12, 22, '#ffb35c', 0.6)}<rect x="${x - 1}" y="${y - 6}" width="2" height="8" fill="${P.wire}"/>
+          <ellipse cx="${x}" cy="${y + 12}" rx="11" ry="15" fill="${P.night ? '#ffb35c' : '#e8453c'}"/><rect x="${x - 8}" y="${y - 3}" width="16" height="4" rx="1" fill="#2b2b2b"/><rect x="${x - 8}" y="${y + 25}" width="16" height="4" rx="1" fill="#2b2b2b"/>`;
+      }).join('');
+      const tier = (cx, y, w) => `<path d="M${cx - w / 2 - 14} ${y + 4}Q${cx} ${y - 14} ${cx + w / 2 + 14} ${y + 4}L${cx + w / 2} ${y - 6}H${cx - w / 2}z" fill="${P.night ? '#232846' : '#43475f'}"/><rect x="${cx - w / 2 + 6}" y="${y + 4}" width="${w - 12}" height="22" fill="${P.night ? '#7a3a3a' : '#c9503f'}"/>`;
+      return `<path d="M-20 330L140 150L280 280L420 120L600 290L760 170L940 300V470H-20z" fill="${P.mount}"/>
+        <path d="M380 160L420 120L462 162Z" fill="#fff" opacity="${P.night ? 0.3 : 0.85}"/>
+        ${tower(P, 0, 320, 120, P.b2, 2)}${tower(P, 790, 310, 120, P.b2, 4)}
+        <rect x="688" y="70" width="4" height="40" fill="${P.pole}"/>${[110, 160, 210, 260, 310].map((y, i) => tier(690, y, 90 - i * 0 + (4 - i) * 6)).reverse().join('')}<rect x="650" y="336" width="80" height="134" fill="${P.night ? '#7a3a3a' : '#c9503f'}"/>
+        <path d="M300 340h300l-40 -34H340z" fill="${P.night ? '#232846' : '#43475f'}"/><rect x="330" y="340" width="240" height="130" fill="${P.night ? '#6e3434' : '#d9614d'}"/>
+        ${windows(P, 350, 360, 5, 2, 30, 24, 12, 14, 5, 2)}
+        <g fill="${P.night ? '#c0392b' : '#e8453c'}"><rect x="160" y="300" width="14" height="170"/><rect x="250" y="300" width="14" height="170"/><rect x="138" y="288" width="148" height="12" rx="4"/><rect x="150" y="314" width="124" height="9"/></g>
+        <path d="M0 160Q450 230 900 160" stroke="${P.wire}" stroke-width="1.5" fill="none"/>${lanterns}`;
+    }
+    case 'school':
+      return `${farCity(P)}
+        <rect x="150" y="270" width="600" height="200" rx="4" fill="${P.night ? P.b1 : '#fbf5ea'}"/>
+        <rect x="140" y="262" width="620" height="12" rx="4" fill="${P.roof}"/>
+        <rect x="405" y="190" width="90" height="84" fill="${P.night ? P.b1 : '#fbf5ea'}"/><rect x="398" y="182" width="104" height="10" rx="3" fill="${P.roof}"/>
+        <circle cx="450" cy="230" r="24" fill="#fff" stroke="${P.roof}" stroke-width="4"/><path d="M450 230v-13M450 230l9 5" stroke="${P.roof}" stroke-width="3" stroke-linecap="round"/>
+        ${glow(P, 450, 230, 40, '#fff3c4', 0.4)}
+        ${windows(P, 170, 292, 9, 3, 20, 22, 10, 20, 3, 2)}${windows(P, 512, 292, 7, 3, 20, 22, 10, 20, 9, 2)}
+        <rect x="760" y="320" width="150" height="150" fill="${P.night ? P.b2 : '#dfe8f2'}"/><path d="M750 322q85 -50 170 0z" fill="${P.roof2}"/>
+        ${tree(P, 70, 470, 54, 1)}${tree(P, 850, 470, 40)}
+        <g stroke="${P.night ? '#4f7d6b' : '#4caf7a'}" stroke-width="1.2" opacity=".75">${Array.from({ length: 46 }, (_, i) => `<path d="M${i * 20} 360V470"/>`).join('')}${Array.from({ length: 6 }, (_, i) => `<path d="M0 ${360 + i * 20}H900"/>`).join('')}</g>
+        <path d="M0 360H900" stroke="${P.night ? '#4f7d6b' : '#2f9e64'}" stroke-width="4"/>
+        ${[0, 180, 360, 540, 720, 900].map((x) => `<rect x="${x - 3}" y="356" width="6" height="114" fill="${P.night ? '#4f7d6b' : '#2f9e64'}"/>`).join('')}
+        ${pole(P, 120, 130)}${pole(P, 780, 130)}${wires(P, [-120, 120, 780, 1020], 130)}`;
+    default: // residential
+      return `${farCity(P, 380)}
+        ${house(P, 20, 150, 170, P.roof, 1)}
+        ${house(P, 205, 130, 150, P.roof2, 2)}
+        <rect x="380" y="250" width="200" height="220" fill="${P.night ? P.b2 : '#f1e6d6'}"/><rect x="372" y="242" width="216" height="10" rx="3" fill="${P.roof}"/>
+        ${windows(P, 396, 266, 5, 5, 26, 20, 10, 18, 7, 2)}
+        ${[0, 1, 2, 3].map((i) => `<rect x="390" y="${300 + i * 38}" width="180" height="3" fill="${P.night ? '#566399' : '#d4c4ad'}"/>`).join('')}
+        ${house(P, 625, 140, 160, P.roof2, 4)}${house(P, 795, 120, 150, P.roof, 5)}
+        ${tree(P, 360, 450, 22)}${tree(P, 600, 450, 20, 1)}
+        <rect x="0" y="430" width="900" height="40" fill="${P.night ? '#4b5584' : '#d8d2c6'}"/>
+        ${Array.from({ length: 23 }, (_, i) => `<path d="M${i * 40} 430v40M0 450H900" stroke="${P.night ? '#3d4675' : '#c2baac'}" stroke-width="1.5"/>`).join('')}
+        <rect x="0" y="426" width="900" height="6" fill="${P.night ? '#566399' : '#c9c1b3'}"/>
+        ${pole(P, 175, 130)}${pole(P, 720, 140)}${wires(P, [-140, 175, 720, 1040], 130)}
+        ${lamp(P, 705, 320, true)}`;
   }
 }
 
-/** 背景の街並み。viewBox 900x560、地面は y=470 */
 export function sceneSVG(locationId, tod = timeOfDay(), weather = 'sunny') {
   const id = nid();
-  const night = tod === 'night';
-  const P = night
-    ? { night, far: '#33437a', b1: '#3d4f8a', b2: '#34457d', win: '#ffd76a', roof: '#26325e', roof2: '#5a3a5e', tree1: '#2f6b55', tree2: '#25574a', fence: '#8090c0', ground: '#4a5276', curb: '#5d668c' }
-    : { night, far: '#cfe6f8', b1: '#e9f4fd', b2: '#bcdcf5', win: '#8ec3ec', roof: '#6f86b3', roof2: '#e07a68', tree1: '#8fd36e', tree2: '#62bd5a', fence: '#ffffff', ground: '#efe7da', curb: '#ddd3c4' };
+  const P = scenePalette(tod);
   const [top, bottom] = SKY[tod];
-  const stars = night ? Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 223) % 900}" cy="${(i * 71) % 220}" r="${i % 4 ? 1 : 1.8}" fill="#fff" opacity=".8"/>`).join('') : '';
-  const orb = night ? `<circle cx="760" cy="80" r="26" fill="#fff6d6"/><circle cx="772" cy="72" r="23" fill="${top}"/>`
+  const stars = P.night ? Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 223) % 900}" cy="${(i * 71) % 220}" r="${i % 4 ? 1 : 1.8}" fill="#fff" opacity=".8"/>`).join('') : '';
+  const orb = P.night ? `<circle cx="760" cy="80" r="26" fill="#fff6d6"/><circle cx="772" cy="72" r="23" fill="${top}"/>`
     : `<circle cx="760" cy="${tod === 'day' ? 80 : 190}" r="34" fill="${tod === 'day' ? '#fff5c2' : '#ffd29a'}"/>`;
-  const trees = Array.from({ length: 13 }, (_, i) => {
-    const x = i * 72 + 10, r = 30 + (i % 3) * 6;
-    return `<circle cx="${x}" cy="${430 - (i % 2) * 8}" r="${r}" fill="${P.tree2}"/><circle cx="${x - 12}" cy="${420 - (i % 2) * 8}" r="${r * 0.55}" fill="${P.tree1}"/>`;
-  }).join('');
-  const fence = `<rect x="0" y="434" width="900" height="5" rx="2" fill="${P.fence}" opacity=".9"/><rect x="0" y="452" width="900" height="4" rx="2" fill="${P.fence}" opacity=".9"/>
-    ${Array.from({ length: 46 }, (_, i) => `<rect x="${i * 20}" y="430" width="4" height="40" rx="2" fill="${P.fence}" opacity=".9"/>`).join('')}`;
+  const tint = tod === 'evening' ? '<rect width="900" height="560" fill="#ff8a4c" opacity=".14"/>' : tod === 'dawn' ? '<rect width="900" height="560" fill="#ffc9a8" opacity=".1"/>' : '';
+  const body = townLayer(locationId, P).replaceAll('url(#__blur)', `url(#${id}b)`);
   return `<svg class="scene-bg" viewBox="0 0 900 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset=".3" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset=".3" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient>
+      <filter id="${id}b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8"/></filter></defs>
     <rect width="900" height="560" fill="url(#${id})"/>${stars}${orb}
-    ${night ? '' : cloud(120, 110, 1, 0.95) + cloud(520, 70, 0.8, 0.9) + cloud(640, 200, 0.6, 0.8)}
-    ${[[0, 260, 90], [100, 220, 70], [190, 280, 80], [300, 240, 60], [580, 230, 80], [680, 270, 70], [770, 210, 90]].map(([x, y, w]) => `<rect x="${x}" y="${y}" width="${w}" height="${470 - y}" fill="${P.far}"/>`).join('')}
-    ${townLayer(locationId, P)}
-    ${trees}${fence}
-    <rect y="468" width="900" height="92" fill="${P.ground}"/><rect y="468" width="900" height="6" fill="${P.curb}"/>
-    ${Array.from({ length: 19 }, (_, i) => `<rect x="${i * 50}" y="474" width="2" height="86" fill="#000" opacity=".05"/>`).join('')}
-    <rect y="515" width="900" height="2" fill="#000" opacity=".05"/>
+    ${P.night ? '' : cloud(120, 110, 1, 0.95) + cloud(520, 70, 0.8, 0.9) + cloud(640, 200, 0.6, 0.8)}
+    ${ground(P, locationId).replaceAll('url(#__blur)', `url(#${id}b)`)}
+    ${body}
+    ${tint}
     ${weatherOverlay(weather)}
   </svg>`;
 }

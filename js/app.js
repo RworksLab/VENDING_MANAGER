@@ -24,7 +24,7 @@ import * as eventsPage from './views/events.js';
 import { SIM } from './config.js';
 import { dateKey, yen, num, esc } from './util.js';
 import { coin, ill } from './icons.js';
-import { sceneSVG, timeOfDay } from './render/art.js';
+import { sceneSVG, timeOfDay, groundColor } from './render/art.js';
 import { closeSheet, openSheet, toast, scrollPos, scrollToY, trackAppHeight } from './ui.js';
 import { registerSW, systemNotify, setBadge } from './notify.js';
 import { initAudio, se } from './audio.js';
@@ -99,7 +99,8 @@ function alignGround() {
   const stage = view.querySelector('.stage');
   const k = Math.max(innerWidth / 900, 1);
   const ground = 560 - 90 * k;
-  const top = stage ? stage.getBoundingClientRect().bottom + scrollPos() - ground : 0;
+  // 自販機は歩道（縁石より少し手前）に立つように、縁石を自販機の足もとより 22px 上に置く
+  const top = stage ? stage.getBoundingClientRect().bottom + scrollPos() - 22 - ground : 0;
   bg.style.top = `${Math.round(top)}px`;
 }
 addEventListener('resize', alignGround);
@@ -116,6 +117,7 @@ function renderBackdrop(locationId, weather) {
   const key = locationId ? `${locationId}/${tod}/${weather}` : '';
   document.body.dataset.tod = tod;
   document.body.classList.toggle('scene-on', !!locationId);
+  if (locationId) document.body.style.setProperty('--ground', groundColor(locationId, tod)); else document.body.style.removeProperty('--ground');
   if (key === bgKey) return;
   bgKey = key;
   document.getElementById('bg').innerHTML = locationId ? sceneSVG(locationId, tod, weather) : '';

@@ -1,6 +1,6 @@
 import { machineSummary } from '../state.js';
 import { findLocation, TRAFFIC_WORD, BALANCE } from '../config.js';
-import { machineSVG, drinkSVG } from '../render/art.js';
+import { machineSVG, drinkSVG, timeOfDay } from '../render/art.js';
 import { icon, ill, coin, weatherIcon } from '../icons.js';
 import { effectsForLocation } from '../events.js';
 import { yen, num, esc, fmtDateTime } from '../util.js';
@@ -63,6 +63,7 @@ export function renderDetail(s, id) {
   if (!m) return `<p class="empty">見つかりません <a href="#machines">戻る</a></p>`;
   const x = machineSummary(m);
   const loc = findLocation(m.locationId);
+  const tod = timeOfDay();   // 背景の時間帯に合わせて自販機に灯りを付ける
 
   const slots = m.slots.map((sl, i) => sl.item ? `
     <div class="slot ${sl.stock === 0 ? 'out' : ''}">
@@ -83,7 +84,9 @@ export function renderDetail(s, id) {
   return `${pageHead({ title: '自販機詳細', ic: 'machine', back: '#machines', right: locPill(loc.name + 'エリア') })}
   ${down}${closed}${evRow}
   <div class="detail">
-    <div class="stage with-btns"><div class="stage-machine">${machineSVG(m)}</div>${sideButtons(m, x)}</div>
+    <div class="stage with-btns"><div class="stage-machine tod-${tod}">
+      <span class="mach-halo" aria-hidden="true"></span><span class="mach-pool" aria-hidden="true"></span>
+      ${machineSVG(m, { light: tod === 'night' ? 'night' : tod === 'evening' ? 'evening' : null })}</div>${sideButtons(m, x)}</div>
     <div class="detail-side">
       ${salesPanel(s, m)}
 

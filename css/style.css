@@ -1033,3 +1033,21 @@ a,button,input,select,textarea,label,.slot,.sg-cell{touch-action:manipulation}
 body{height:100%;min-height:0 !important;overflow:hidden}
 #scroller{position:fixed;inset:0;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 #scroller>#bg{z-index:0}#scroller>.view{z-index:1}
+
+/* ---------- 自販機詳細：自販機を背景になじませる（影・灯り） ---------- */
+.stage-machine{position:relative;isolation:isolate}
+.stage-machine .machine{position:relative;z-index:1}
+.mach-pool,.mach-halo{position:absolute;pointer-events:none;z-index:0;opacity:0}
+/* 地面に落ちる灯り：自販機の足もとから手前へ広がる */
+.mach-pool{left:50%;bottom:-48px;width:200%;height:120px;transform:translateX(-52%);border-radius:50%;
+  background:radial-gradient(ellipse 50% 45% at 50% 38%,rgba(255,243,196,.75),rgba(255,236,170,.35) 45%,rgba(255,230,160,0) 72%);mix-blend-mode:screen}
+/* 自販機のまわりのにじみ */
+.mach-halo{left:50%;top:6%;width:150%;height:80%;transform:translateX(-52%);
+  background:radial-gradient(ellipse 45% 50% at 50% 45%,rgba(255,246,210,.45),rgba(255,240,200,0) 70%);mix-blend-mode:screen}
+.stage-machine.tod-night .mach-pool{opacity:1}
+.stage-machine.tod-night .mach-halo{opacity:1}
+.stage-machine.tod-evening .mach-pool{opacity:.45}
+.stage-machine.tod-evening .mach-halo{opacity:.35}
+.stage.with-btns{margin-bottom:4px}   /* 自販機とカードの間は上のバー〜ボタン間と同じ約18px */
+.stage-machine.tod-night .mach-halo{opacity:1;background:radial-gradient(ellipse 45% 50% at 50% 45%,rgba(255,246,210,.6),rgba(255,240,200,0) 70%)}
+.mach-pool{bottom:-70px;height:150px;width:230%;background:radial-gradient(ellipse 50% 42% at 50% 40%,rgba(255,240,180,.95),rgba(255,232,160,.5) 40%,rgba(255,226,150,0) 72%)}
