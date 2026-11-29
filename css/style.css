@@ -502,7 +502,8 @@ em.tag{font-style:normal}
 .bcard-add .ic{width:15px;height:15px;stroke-width:3}
 .bcard-add:active{background:#cfe5ff}
 .cart-hint{font-size:12px;color:var(--muted);text-align:center;margin:14px 0 0}
-.cart-bar{position:sticky;bottom:calc(var(--tab-h) + 8px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;
+.cart-space{height:76px}   /* 画面下に固定したカートの分だけ余白を空ける */
+.cart-bar{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:calc(var(--tab-h) + 8px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px;width:min(calc(100% - 24px),1056px);margin:0;
   padding:10px 16px 10px 10px;border:0;border-radius:18px;background:var(--ink);color:#fff;font:inherit;cursor:pointer;text-align:left}
 .cart-ic{position:relative;width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.14);display:grid;place-items:center}
 .cart-ic .ic{width:24px;height:24px}
@@ -1051,3 +1052,8 @@ body{height:100%;min-height:0 !important;overflow:hidden}
 .stage.with-btns{margin-bottom:4px}   /* 自販機とカードの間は上のバー〜ボタン間と同じ約18px */
 .stage-machine.tod-night .mach-halo{opacity:1;background:radial-gradient(ellipse 45% 50% at 50% 45%,rgba(255,246,210,.6),rgba(255,240,200,0) 70%)}
 .mach-pool{bottom:-70px;height:150px;width:230%;background:radial-gradient(ellipse 50% 42% at 50% 40%,rgba(255,240,180,.95),rgba(255,232,160,.5) 40%,rgba(255,226,150,0) 72%)}
+
+/* 仕入れ：全商品一括 */
+.bulk{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;margin-bottom:10px}
+.bulk-ttl{font-size:15px;font-weight:900}
+.bulk .mini-step{width:132px;margin:0}

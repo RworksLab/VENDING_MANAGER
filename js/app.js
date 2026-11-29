@@ -249,7 +249,25 @@ function flashGains(gains) {
   });
 }
 
-addEventListener('hashchange', () => { closeSheet(); render(); });
+// 画面の行き来を覚えておき、左上の「戻る」で直前の画面に戻す
+// （下のタブで移動したら履歴はそこから数え直す。同じ画面に戻ってきたらその先は捨てる）
+const TAB_IDS = TABS.map((t) => t.id);
+let navStack = [];
+function trackNav() {
+  const h = location.hash || '#home';
+  if (TAB_IDS.includes(h.slice(1))) { navStack = [h]; return; }
+  const i = navStack.lastIndexOf(h);
+  navStack = i >= 0 ? navStack.slice(0, i + 1) : [...navStack, h];
+}
+trackNav();
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.back-btn');
+  if (!b || navStack.length < 2) return;   // 履歴がなければ各画面の既定の戻り先へ
+  e.preventDefault();
+  location.hash = navStack[navStack.length - 2];
+});
+
+addEventListener('hashchange', () => { trackNav(); closeSheet(); render(); });
 
 // アプリに戻ってきたときに日付の切り替えを反映（STEP4 でここに放置分の販売処理を追加）
 document.addEventListener('visibilitychange', () => {

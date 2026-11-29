@@ -45,6 +45,19 @@ function stockTab(s) {
 }
 
 // 仕入れ：3列の商品グリッド → 「カート」で追加 → カート画面で数量を調整して購入
+// 上の「全商品一括」で全商品の本数をまとめて変えられる（全商品が同じ本数のときはその数を表示）
+const commonQty = (s) => { const qs = s.products.map((p) => ui.cart[p.id] || 0); return qs.every((q) => q === qs[0]) ? qs[0] : null; };
+function bulkBar(s) {
+  const n = commonQty(s);
+  return `<section class="wcard bulk">
+      <span class="bulk-ttl">全商品一括</span>
+      <div class="mini-step" data-bulk>
+        <button type="button" data-bd="-1" aria-label="全商品を1本ずつ減らす" ${n === 0 ? 'disabled' : ''}>−</button>
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="${n ?? ''}" placeholder="−" aria-label="全商品の本数">
+        <button type="button" data-bd="1" aria-label="全商品を1本ずつ増やす" ${n !== null && n >= BUY_MAX ? 'disabled' : ''}>＋</button>
+      </div>
+    </section>`;
+}
 function buyTab(s) {
   if (!s.products.length) return `<section class="wcard wh-empty">${ill('cup')}<b>商品がありません</b><a class="btn primary" href="#product-new">${icon('flask')}商品を開発する</a></section>`;
   // 商品ごとの在庫（倉庫は旧仕様の在庫もまとめて数える）
@@ -64,18 +77,18 @@ function buyTab(s) {
     </div>`;
   }).join('');
   const sale = costRate(s) < 1 ? `<p class="sale-banner">仕入れ応援セール中！ 仕入れ単価 ${Math.round((1 - costRate(s)) * 100)}%オフ</p>` : '';
-  return `${sale}<div class="bgrid">${cards}</div>${cartBar(s)}`;
+  return `${sale}${bulkBar(s)}<div class="bgrid">${cards}</div>${cartBar(s)}`;
 }
 
 function cartBar(s) {
   const n = Object.keys(ui.cart).length;
   if (!n) return '<div id="cart-bar"></div>';
   const total = cartTotal(s);
-  return `<button class="cart-bar" id="cart-bar" data-cart>
+  return `<div class="cart-space" id="cart-bar"><button class="cart-bar" data-cart>
     <span class="cart-ic">${icon('cart')}<i>${n}</i></span>
     <span><small>カート ${n}品・${num(cartQty())}本</small><b class="${total > s.money ? 'warn-t' : ''}">${yen(total)}</b></span>
     <em>カートを見る ›</em>
-  </button>`;
+  </button></div>`;
 }
 
 function cartBody(s) {
@@ -160,10 +173,19 @@ export function mount(el) {
     if (!b) return;
     const card = b.closest('[data-card]');
     if (card) { setCard(card.dataset.card, (ui.cart[card.dataset.card] || 0) + Number(b.dataset.d)); return; }
+    if (b.dataset.bd) {
+      const st = getState(), cur = commonQty(st);
+      // 本数がそろっていないときは、＋で一番多い商品に、−で一番少ない商品にそろえる
+      const qs = st.products.map((p) => ui.cart[p.id] || 0);
+      const base = cur ?? (Number(b.dataset.bd) > 0 ? Math.max(...qs) : Math.min(...qs) + 1);
+      setAll(cur === null && Number(b.dataset.bd) > 0 ? base : base + Number(b.dataset.bd));
+      return;
+    }
     if ('cart' in b.dataset) openCart(redraw);
   });
   // 数字入力：3桁までの半角数字だけ受け付け、入力のたびにカートへ反映（フォーカスは保ったまま）
   body.addEventListener('input', (e) => {
+    if (e.target.closest('[data-bulk]')) { e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 3); if (e.target.value !== '') setAll(e.target.value); return; }
     const card = e.target.closest('[data-card]');
     if (!card) return;
     e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
@@ -171,10 +193,25 @@ export function mount(el) {
   });
   body.addEventListener('focusin', (e) => { if (e.target.matches('.mini-step input')) e.target.select(); });
   body.addEventListener('focusout', (e) => {
+    if (e.target.closest('[data-bulk]')) { syncBulk(true); return; }
     const card = e.target.closest('[data-card]');
     if (card) e.target.value = ui.cart[card.dataset.card] || 0;
   });
 
+  // 全商品を同じ本数にする
+  function setAll(v) {
+    const q = Math.max(0, Math.min(BUY_MAX, Math.floor(Number(v) || 0)));
+    getState().products.forEach((p) => setCard(p.id, q));
+  }
+  // 一括欄の表示をカートに合わせる（入力中は数字を書き換えない）
+  function syncBulk(force = false) {
+    const box = body.querySelector('[data-bulk]');
+    if (!box) return;
+    const inp = box.querySelector('input'), n = commonQty(getState());
+    if (force || document.activeElement !== inp) inp.value = n ?? '';
+    box.querySelector('[data-bd="-1"]').disabled = n === 0;
+    box.querySelector('[data-bd="1"]').disabled = n !== null && n >= BUY_MAX;
+  }
   function setCard(id, v, { keepInput = false } = {}) {
     const q = Math.max(0, Math.min(BUY_MAX, Math.floor(Number(v) || 0)));
     if (q) ui.cart[id] = q; else delete ui.cart[id];
@@ -185,5 +222,6 @@ export function mount(el) {
     box.querySelector('[data-d="1"]').disabled = q >= BUY_MAX;
     cardEl.classList.toggle('in', !!q);
     body.querySelector('#cart-bar').outerHTML = cartBar(getState());
+    syncBulk();
   }
 }
