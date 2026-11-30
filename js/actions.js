@@ -198,6 +198,19 @@ export function relocate(machineId, locId) {
   return true;
 }
 
+/** 本体の色を塗り替える（有料） */
+export function repaintMachine(machineId, color) {
+  const s = getState();
+  const m = s.machines.find((x) => x.id === machineId);
+  if (!m || !color || m.color === color || s.money < SHOP.repaintCost) return false;
+  update((st) => {
+    const mm = st.machines.find((x) => x.id === machineId);
+    mm.color = color;
+    st.money -= SHOP.repaintCost;
+  });
+  return true;
+}
+
 export function buyUpgrade(machineId, upId) {
   const s = getState();
   const m = s.machines.find((x) => x.id === machineId);

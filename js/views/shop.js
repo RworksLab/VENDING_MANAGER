@@ -2,12 +2,13 @@
 // ショップ・自販機の購入・設置場所の変更・設備強化（仕様書 7章・8章・13-5）
 // すべて別ページ：#shop / #buy-machine / #move-<id> / #upgrade-<id>
 // =============================================================
-import { getState } from '../state.js';
+import { getState, machineSummary } from '../state.js';
 import { MACHINE_COLORS, MACHINE_MODELS, LOCATIONS, BALANCE, TRAFFIC_WORD, UPGRADES, upgradeCost, findLocation, SHOP, UPKEEP } from '../config.js';
 import {
-  canUnlock, unlockLocation, buyMachine, relocate, buyUpgrade, machinePriceAt, relocateCost, nextMachineBody,
+  canUnlock, unlockLocation, buyMachine, relocate, buyUpgrade, repaintMachine, machinePriceAt, relocateCost, nextMachineBody,
 } from '../actions.js';
 import { upkeepOf } from '../sim.js';
+
 import { machineSVG } from '../render/art.js';
 import { icon, ill } from '../icons.js';
 import { esc, yen } from '../util.js';
@@ -141,26 +142,77 @@ const effectText = (u, lv) => {
   return `${u.id === 'cooling' || u.id === 'security' ? '−' : '+'}${Math.round(lv * u.per * 100)}%`;
 };
 
+// 強化ごとのアイコン（線画）と色
+const UP_LOOK = {
+  ecash:    { c: '#3d8ef5', bg: '#e3f1ff', d: 'M3 7h18v11H3zM3 10.5h18M6.5 15h4' },
+  capacity: { c: '#e08a2b', bg: '#fff0de', d: 'M3.5 8 12 4l8.5 4v9L12 21l-8.5-4zM3.5 8 12 12l8.5-4M12 12v9' },
+  cooling:  { c: '#22a6c9', bg: '#dff6fb', d: 'M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 2.5L15 4M9 20l3-2.5 3 2.5' },
+  speed:    { c: '#f0a400', bg: '#fff5d6', d: 'M13 2 4 14h7l-1 8 9-12h-7z' },
+  security: { c: '#3fae5a', bg: '#e3f6e7', d: 'M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6zM8.5 12l2.5 2.5 4.5-5' },
+  ad:       { c: '#ef5f8f', bg: '#ffe6ef', d: 'M3 10v4h3l7 4V6l-7 4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11' },
+};
+const upIcon = (id) => `<svg viewBox="0 0 24 24" class="up-ic" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${UP_LOOK[id].d}"/></svg>`;
+const effectWord = (u, lv) => (lv ? effectText(u, lv) : '±0');
+
+// 塗り替えで選んでいる色（画面ごと）
+const paint = { id: null, color: null };
+
 export function renderUpgrade(s, id) {
   const m = s.machines.find((x) => x.id === id);
   if (!m) return '<p class="empty">自販機が見つかりません</p>';
+  if (paint.id !== id) { paint.id = id; paint.color = m.color; }
   const up = upkeepOf(m);
-  const rows = UPGRADES.map((u) => {
-    const lv = m.upgrades[u.id] || 0;
-    const max = lv >= u.maxLevel;
-    const cost = max ? 0 : upgradeCost(u.id, lv);
-    return `<div class="up-row">
-      <span class="up-main"><b>${u.name}</b><small>${u.effect}</small>
-        <span class="pips">${Array.from({ length: u.maxLevel }, (_, k) => `<i class="${lv > k ? 'on' : ''}"></i>`).join('')}</span>
-        <small class="up-eff">${u.unit} ${lv ? effectText(u, lv) : '±0'}${max ? '（最大）' : ` → <b>${effectText(u, lv + 1)}</b>`}</small></span>
-      <button class="buy-btn" data-up="${u.id}" ${max || cost > s.money ? 'disabled' : ''}>${max ? '最大' : `Lv${lv + 1}<br>${yen(cost)}`}</button>
+  const sum = machineSummary(m);
+  const total = UPGRADES.reduce((a, u) => a + u.maxLevel, 0);
+  // おすすめ：売り切れがあれば大容量、止まっていれば防犯
+  const rec = sum.soldOut ? 'capacity' : m.down ? 'security' : null;
+  // 効果のまとめ（売れ行きは電子マネーと高速販売の掛け算）
+  const lvOf = (k) => m.upgrades[k] || 0, per = (k) => UPGRADES.find((u) => u.id === k).per;
+  const sales = Math.round(((1 + lvOf('ecash') * per('ecash')) * (1 + lvOf('speed') * per('speed')) - 1) * 100);
+  const chips = [
+    sales && ['ecash', `売れ行き +${sales}%`],
+    ...UPGRADES.filter((u) => u.id !== 'ecash' && u.id !== 'speed' && lvOf(u.id)).map((u) => [u.id, `${u.unit} ${effectText(u, lvOf(u.id))}`]),
+  ].filter(Boolean).map(([k, t]) => `<span class="up-chip" style="--c:${UP_LOOK[k].c};--bg:${UP_LOOK[k].bg}">${t}</span>`).join('');
+  const cards = UPGRADES.map((u) => {
+    const lv = m.upgrades[u.id] || 0, max = lv >= u.maxLevel;
+    const cost = max ? 0 : upgradeCost(u.id, lv), short = !max && cost > s.money;
+    const L = UP_LOOK[u.id];
+    return `<div class="up-card ${max ? 'max' : ''}" style="--c:${L.c};--bg:${L.bg}">
+      ${rec === u.id && !max ? '<em class="up-rec">おすすめ</em>' : ''}
+      <div class="up-top"><span class="up-ictile">${upIcon(u.id)}</span><span class="up-lv">Lv<b>${lv}</b>/${u.maxLevel}</span></div>
+      <b class="up-name">${u.name}</b>
+      <span class="up-what">${u.unit}</span>
+      <span class="up-num">${effectWord(u, lv)}${max ? '' : `<i>→</i><b>${effectText(u, lv + 1)}</b>`}</span>
+      <span class="up-meter">${Array.from({ length: u.maxLevel }, (_, k) => `<i class="${lv > k ? 'on' : lv === k && !max ? 'next' : ''}"></i>`).join('')}</span>
+      <button class="buy-btn up-buy" data-up="${u.id}" ${max || short ? 'disabled' : ''}>${max ? 'MAX' : short ? `あと${yen(cost - s.money)}` : `${yen(cost)}で強化`}</button>
     </div>`;
   }).join('');
+  const named = MACHINE_COLORS.find((c) => c.hex === paint.color);
+  const same = paint.color === m.color, pshort = SHOP.repaintCost > s.money;
   return `${pageHead({ title: '設備強化', ic: 'machine', back: `#machine-${id}`, right: locPill(`${m.name}・${findLocation(m.locationId).name}`) })}
   <div class="op-page">
-    <div class="up-preview">${machineSVG(m)}</div>
-    <section class="wcard">${rows}</section>
-    <p class="muted small">強化すると設備維持費が1レベルにつき1日 ${yen(UPKEEP.maintenancePerLevel)} かかります。現在の維持費：${yen(up.total)}/日（電気代 ${yen(up.electricity)}・場所代 ${yen(up.place)}・設備 ${yen(up.maintenance)}）</p>
+    <section class="wcard up-sum">
+      <span class="up-sum-art" id="up-art">${machineSVG({ ...m, color: paint.color })}</span>
+      <span class="up-sum-main">
+        <small>強化レベル</small>
+        <b class="up-sum-lv">${sum.upgradeLv}<small> / ${total}</small></b>
+        <span class="up-sum-bar"><i style="width:${(sum.upgradeLv / total) * 100}%"></i></span>
+        <span class="up-chips">${chips || '<small class="muted">まだ強化していません</small>'}</span>
+        <small class="muted">維持費 ${yen(up.total)}/日</small>
+      </span>
+    </section>
+    <div class="up-grid">${cards}</div>
+    <p class="muted small up-note">強化1レベルごとに、維持費が1日 ${yen(UPKEEP.maintenancePerLevel)} 増えます</p>
+    <h2 class="sec-ttl">本体の色を変える</h2>
+    <section class="wcard up-paint">
+      <span class="up-paint-art">${machineSVG({ ...m, color: paint.color }, { compact: true })}</span>
+      <div class="up-paint-side">
+      <div class="up-paint-head"><b>${named ? named.name : 'オリジナル'}</b>${same ? '<small>いまの色</small>' : ''}</div>
+      <div class="swatches" id="up-swatches">${MACHINE_COLORS.map((c) => `<button type="button" class="sw" style="--c:${c.hex}" data-color="${c.hex}" aria-pressed="${c.hex === paint.color}" aria-label="${c.name}"></button>`).join('')}
+        <label class="sw custom" aria-label="自由に選ぶ"><input type="color" id="up-custom" value="${paint.color || '#4aa8f0'}"><span>＋</span></label></div>
+      </div>
+      <button class="btn primary up-paint-go" data-paint ${same || pshort ? 'disabled' : ''}>${same ? '色を選んでください' : pshort ? `あと${yen(SHOP.repaintCost - s.money)}` : `${yen(SHOP.repaintCost)}で塗り替える`}</button>
+    </section>
   </div>`;
 }
 
@@ -168,5 +220,12 @@ export function mountUpgrade(el, s, id) {
   el.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', () => {
     if (buyUpgrade(id, b.dataset.up)) { se('success'); toast('強化しました'); } else se('error');
   }));
+  const rerender = () => { el.innerHTML = renderUpgrade(getState(), id); mountUpgrade(el, getState(), id); };
+  const pick = (hex) => { paint.color = hex; const y = document.getElementById('scroller')?.scrollTop; rerender(); if (y != null) document.getElementById('scroller').scrollTop = y; };
+  el.querySelectorAll('#up-swatches [data-color]').forEach((b) => b.addEventListener('click', () => pick(b.dataset.color)));
+  el.querySelector('#up-custom')?.addEventListener('change', (e) => pick(e.target.value));
+  el.querySelector('[data-paint]')?.addEventListener('click', () => {
+    if (repaintMachine(id, paint.color)) { se('success'); toast('塗り替えました'); } else se('error');
+  });
 }
 

@@ -74,6 +74,9 @@ function resolve(hash) {
 
 const view = document.getElementById('view');
 let lastHash = null;
+let navStack = [];
+const scrollMemo = {};   // 画面ごとの、離れたときのスクロール位置
+let restoreY = null;     // 前の画面に戻ったときに復元する位置
 
 function render() {
   const s = getState();
@@ -88,7 +91,8 @@ function render() {
   view.innerHTML = r.html(s);
   r.mount?.(view, s);
   document.querySelectorAll('.tabbar a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === r.tab ? 'page' : 'false'));
-  scrollToY(same ? y : 0);
+  scrollToY(same ? y : (restoreY ?? 0));
+  restoreY = null;
   lastHash = location.hash;
   alignGround();
 }
@@ -252,11 +256,12 @@ function flashGains(gains) {
 // 画面の行き来を覚えておき、左上の「戻る」で直前の画面に戻す
 // （下のタブで移動したら履歴はそこから数え直す。同じ画面に戻ってきたらその先は捨てる）
 const TAB_IDS = TABS.map((t) => t.id);
-let navStack = [];
+
 function trackNav() {
   const h = location.hash || '#home';
   if (TAB_IDS.includes(h.slice(1))) { navStack = [h]; return; }
   const i = navStack.lastIndexOf(h);
+  if (i >= 0 && i < navStack.length - 1) restoreY = scrollMemo[h] ?? null;   // 前の画面に戻った
   navStack = i >= 0 ? navStack.slice(0, i + 1) : [...navStack, h];
 }
 trackNav();
@@ -267,7 +272,7 @@ document.addEventListener('click', (e) => {
   location.hash = navStack[navStack.length - 2];
 });
 
-addEventListener('hashchange', () => { trackNav(); closeSheet(); render(); });
+addEventListener('hashchange', () => { if (lastHash) scrollMemo[lastHash] = scrollPos(); trackNav(); closeSheet(); render(); });
 
 // アプリに戻ってきたときに日付の切り替えを反映（STEP4 でここに放置分の販売処理を追加）
 document.addEventListener('visibilitychange', () => {
