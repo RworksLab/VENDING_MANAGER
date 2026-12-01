@@ -22,7 +22,7 @@ const locLine = (l) => `<span class="loc-info"><small>人通り ${TRAFFIC_WORD[l
 export function renderShop(s) {
   const full = s.machines.length >= BALANCE.maxMachines;
   const cheapest = Math.min(...s.unlockedLocations.map((id) => machinePriceAt(id)));
-  const locs = LOCATIONS.map((l) => {
+  const locItem = (l) => {
     const open = s.unlockedLocations.includes(l.id);
     const c = canUnlock(s, l.id);
     return `<li class="shop-loc ${open ? 'open' : ''}">
@@ -32,29 +32,42 @@ export function renderShop(s) {
         : `<button class="buy-btn" data-unlock="${l.id}" ${c.ok ? '' : 'disabled'}>${c.ok ? `解放 ${yen(l.unlockCost)}` : `${icon('lock')}${yen(l.unlockCost)}`}</button>
            ${c.ok ? '' : `<small class="sl-req">${esc(c.reason)}</small>`}`}
     </li>`;
-  }).join('');
+  };
+  // まだ解放していない場所だけを並べ、解放済みの場所は折りたたむ
+  const opened = LOCATIONS.filter((l) => s.unlockedLocations.includes(l.id));
+  const closed = LOCATIONS.filter((l) => !s.unlockedLocations.includes(l.id));
+  const openedFold = `<details class="loc-fold"${closed.length ? '' : ''}>
+      <summary>${closed.length ? `解放済みの場所（${opened.length}）` : `すべての場所を解放済み（${opened.length}/${LOCATIONS.length}）`}${icon('back', 'chev')}</summary>
+      <ul class="shop-locs">${opened.map(locItem).join('')}</ul>
+    </details>`;
+  const locSection = `<section class="wcard">
+    <h2 class="wtitle">${ill('pin')}設置場所</h2>
+    ${closed.length ? `<ul class="shop-locs">${closed.map(locItem).join('')}</ul>` : ''}
+    ${openedFold}
+  </section>`;
+  const totalMax = UPGRADES.reduce((a, u) => a + u.maxLevel, 0);
   const machines = s.machines.map((m) => {
     const total = Object.values(m.upgrades).reduce((a, b) => a + b, 0);
     return `<a class="shop-mach" href="#upgrade-${m.id}"><span class="sm-art">${machineSVG(m, { compact: true })}</span>
-      <span><b>${esc(m.name)}</b><small>${esc(findLocation(m.locationId).name)}・強化 Lv${total}</small></span>${icon('back', 'chev')}</a>`;
+      <span class="sm-main"><b>${esc(m.name)}<small>${esc(findLocation(m.locationId).name)}</small></b>
+        <span class="sm-lv"><span class="bar"><i style="width:${(total / totalMax) * 100}%"></i></span><small>Lv ${total}/${totalMax}</small></span></span>
+      <span class="sm-go">強化</span></a>`;
   }).join('');
 
   return `${pageHead({ title: 'ショップ', ic: 'cart' })}
-  <section class="wcard">
-    <h2 class="wtitle">${ill('machine')}自販機を購入</h2>
-    <div class="shop-buy">
-      <span><b>${s.machines.length} / ${BALANCE.maxMachines}台</b><small>${full ? '上限まで所有しています' : `本体＋設置費用 ${yen(cheapest)}〜`}</small></span>
-      ${full ? '<button class="buy-btn" disabled>上限です</button>' : '<a class="buy-btn" href="#buy-machine">購入する</a>'}
-    </div>
+  <section class="wcard shop-hero">
+    <span class="sh-art">${machineSVG({ name: '', modelId: 'standard', color: MACHINE_COLORS[0].hex, upgrades: {}, slots: Array.from({ length: MACHINE_MODELS.standard.slots }, () => ({ item: null, stock: 0, price: 0 })) }, { compact: true })}</span>
+    <span class="sh-main">
+      <b class="sh-ttl">自販機を購入</b>
+      <span class="sh-count">${Array.from({ length: BALANCE.maxMachines }, (_, i) => `<i class="${i < s.machines.length ? 'on' : ''}"></i>`).join('')}<small>${s.machines.length}/${BALANCE.maxMachines}台</small></span>
+      <span class="sh-price">${full ? '上限まで所有しています' : `${yen(cheapest)}〜<small>本体＋設置費用</small>`}</span>
+    </span>
+    ${full ? '<button class="buy-btn sh-btn" disabled>上限です</button>' : '<a class="buy-btn sh-btn" href="#buy-machine">購入する</a>'}
   </section>
-  <section class="wcard">
-    <h2 class="wtitle">${ill('pin')}設置場所</h2>
-    <ul class="shop-locs">${locs}</ul>
-  </section>
-  <section class="wcard">
-    <h2 class="wtitle">${ill('star')}設備強化</h2>
-    <div class="shop-machs">${machines}</div>
-  </section>`;
+  ${closed.length ? locSection : ''}
+  <h2 class="sec-ttl">設備強化</h2>
+  <section class="wcard shop-machs">${machines}</section>
+  ${closed.length ? '' : locSection}`;
 }
 
 export function mountShop(el) {

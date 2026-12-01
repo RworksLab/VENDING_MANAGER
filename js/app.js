@@ -259,7 +259,12 @@ const TAB_IDS = TABS.map((t) => t.id);
 
 function trackNav() {
   const h = location.hash || '#home';
-  if (TAB_IDS.includes(h.slice(1))) { navStack = [h]; return; }
+  if (TAB_IDS.includes(h.slice(1))) {
+    // タブの画面に、その先の画面から戻ってきたときもスクロール位置を復元する
+    if (navStack.length > 1 && navStack[0] === h) restoreY = scrollMemo[h] ?? null;
+    navStack = [h];
+    return;
+  }
   const i = navStack.lastIndexOf(h);
   if (i >= 0 && i < navStack.length - 1) restoreY = scrollMemo[h] ?? null;   // 前の画面に戻った
   navStack = i >= 0 ? navStack.slice(0, i + 1) : [...navStack, h];
