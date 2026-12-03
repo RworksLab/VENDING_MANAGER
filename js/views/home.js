@@ -1,20 +1,26 @@
 // ホーム：街マップで、配置中の自販機の稼働の様子を見る
 import { getState, machineSummary } from '../state.js';
-import { findLocation } from '../config.js';
+import { findLocation, machinesIn, fmtMoney } from '../config.js';
+import { regionRail } from './parts.js';
 import { townMap, machineStatus, miniMachine } from '../render/map.js';
 import { ill, coin, weatherIcon } from '../icons.js';
 import { dayInfo, visibleEvents } from '../events.js';
 import { num, yen, esc } from '../util.js';
 import { openSheet, toast } from '../ui.js';
-import { supportAvailable, claimSupport, claimableCount, achievementList, claimAchievement } from '../rewards.js';
+import { supportAvailable, claimSupport, claimableCount, achievementList, claimAchievement, chapterList } from '../rewards.js';
 import { findGenre } from '../config.js';
 import { se } from '../audio.js';
 
 export function render(s) {
-  const running = s.machines.filter((m) => machineStatus(m).key !== 'idle').length;   // 停止中（トラブル・営業前を含む）は数えない
+  const rid = s.region || 'jp';
+  const ms = machinesIn(s, rid);
+  const running = ms.filter((m) => machineStatus(m).key !== 'idle').length;   // 停止中（トラブル・営業前を含む）は数えない
+  // 本日の売上・本数は見ている地域のもの（海外は自販機ごとの記録を足す）
+  const todaySales = rid === 'jp' ? s.today.sales : ms.reduce((a, m) => a + (s.today.byMachine[m.id]?.sales || 0), 0);
+  const todayUnits = rid === 'jp' ? s.today.units : ms.reduce((a, m) => a + (s.today.byMachine[m.id]?.units || 0), 0);
   const nf = s.notifications || {};
   const unread = s.notices.filter((n) => !n.read).length;
-  const info = dayInfo(s.events.seed, s.today.date);
+  const info = dayInfo(s.events.seed, s.today.date, rid);   // 天気とイベントは見ている地域のもの
   const wx = info.weather;
   const evCount = visibleEvents(info, s.today.date).length;
   const help = supportAvailable(s);
@@ -22,12 +28,13 @@ export function render(s) {
   return `<div class="home-page ${help ? 'has-help' : ''}">
   ${help ? `<section class="help-card">${coin()}<span><b>資金がピンチです</b><small>経営支援金 ${yen(help)} を受け取れます（1日1回）</small></span><button class="btn primary" id="help-btn">受け取る</button></section>` : ''}
   <section class="kpi-box" aria-label="本日の経営状況">
-    <div>${coin()}<span><small>本日の売上</small><b>${num(s.today.sales)}<em>円</em></b></span></div>
-    <div>${ill('bottle')}<span><small>販売本数</small><b>${num(s.today.units)}<em>本</em></b></span></div>
-    <div>${ill('power')}<span><small>稼働中</small><b>${running}<em>/${s.machines.length}台</em></b></span></div>
+    <div>${coin()}<span><small>本日の売上</small><b>${rid === 'jp' ? `${num(todaySales)}<em>円</em>` : fmtMoney(rid, todaySales)}</b></span></div>
+    <div>${ill('bottle')}<span><small>販売本数</small><b>${num(todayUnits)}<em>本</em></b></span></div>
+    <div>${ill('power')}<span><small>稼働中</small><b>${running}<em>/${ms.length}台</em></b></span></div>
   </section>
   <section class="wcard map-card">
     <div class="map-wrap">${townMap(s)}</div>
+    ${regionRail(s)}
     <div class="legend">
       <span><i class="st-ok"></i>稼働中</span><span><i class="st-low"></i>残りわずか</span>
       <span><i class="st-warn"></i>売切あり</span><span><i class="st-idle"></i>停止中</span>
@@ -60,7 +67,7 @@ export function mount(el) {
 export function openPanel(which) {
   const s = getState();
   if (which === 'status') {
-    const rows = s.machines.map((m) => {
+    const rows = machinesIn(s, s.region || 'jp').map((m) => {   // 見ている地域の自販機
       const x = machineSummary(m);
       const st = machineStatus(m);
       const pct = x.capacity ? Math.round((x.stock / x.capacity) * 100) : 0;
@@ -68,7 +75,7 @@ export function openPanel(which) {
         <span class="op-ic st-${st.key}">${miniMachine(m.color || '#4aa8f0')}</span>
         <span class="op-main"><b>${esc(m.name)}<small>${esc(findLocation(m.locationId).name)}</small></b>
           <span class="bar thin ${pct < 25 ? 'low' : ''}"><i style="width:${pct}%"></i></span></span>
-        <span class="op-side"><span class="st-chip st-${st.key}">${st.label}</span><b>${yen(s.today.byMachine[m.id]?.sales || 0)}</b></span>
+        <span class="op-side"><span class="st-chip st-${st.key}">${st.label}</span><b>${fmtMoney(s.region || 'jp', s.today.byMachine[m.id]?.sales || 0)}</b></span>
       </a>`;
     }).join('');
     openSheet(`<h2 class="sheet-title">稼働状況</h2><div class="op-list">${rows}</div>`);
@@ -81,7 +88,7 @@ const LOC_SHORT = { residential: '住宅街', station: '駅前', office: 'オフ
 function weatherTip(w) {
   const fx = w.effects || {};
   const ups = [];
-  Object.entries(fx.traffic || {}).forEach(([k, v]) => { if (v > 1 && k !== 'all') ups.push(`${LOC_SHORT[k] || k}の人通り`); });
+  Object.entries(fx.traffic || {}).forEach(([k, v]) => { if (v > 1 && k !== 'all') ups.push(`${LOC_SHORT[k] || findLocation(k).name}の人通り`); });
   Object.entries(fx.genre || {}).forEach(([k, v]) => { if (v > 1) ups.push(findGenre(k).name); });
   Object.entries(fx.temp || {}).forEach(([k, v]) => { if (v > 1) ups.push(k === 'hot' ? 'HOT' : 'COLD'); });
   return ups.length ? `${ups.slice(0, 3).join('・')}が好調` : '';
@@ -93,7 +100,6 @@ function goalCard(s, wx) {
   const ready = list.find((x) => x.done && !x.claimed);
   const next = ready || list.filter((x) => !x.done).sort((a, b) => b.value / b.goal - a.value / a.goal)[0];
   const fmt = (x, v) => (x.unit === '円' ? yen(v) : `${num(v)}${x.unit}`);
-  const tip = weatherTip(wx);
   const body = !next ? '<span class="gc-main"><b>すべての実績を達成しました！</b></span>'
     : `<span class="gc-main"><b>${esc(next.name)}</b>
         ${ready ? '<small>達成！ 報酬を受け取れます</small>'
@@ -101,8 +107,7 @@ function goalCard(s, wx) {
       ${ready ? `<button class="btn primary gc-btn" data-goal-claim="${next.id}">${coin()}${yen(next.reward)}</button>`
         : `<span class="gc-rw">${coin()}${yen(next.reward)}</span>`}`;
   return `<a class="goal-card" href="#stats">
-    <span class="gc-head">${ill('star')}<b>次の目標</b><small>実績 ${list.filter((x) => x.claimed).length}/${list.length}</small></span>
+    <span class="gc-head">${ill('star')}<b>次の目標</b><small>${(() => { const c = chapterList(s).current; return `第${c.no}章 ${c.done}/${c.total}`; })()}</small></span>
     <span class="gc-row">${body}</span>
-    ${tip ? `<span class="gc-tip">${weatherIcon(wx.id)}<span>${esc(wx.name)}：${esc(tip)}</span></span>` : ''}
   </a>`;
 }

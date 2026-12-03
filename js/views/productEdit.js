@@ -6,6 +6,7 @@ import {
   CONTAINERS, TEMPS, TASTES, GENRES, LABEL_TEMPLATES, LABEL_POSITIONS, TEXT_STYLES, PRODUCT_FORM, fairPrice, priceHintOf, unitCostOf, findGenre,
 } from '../config.js';
 import { getState, update, makeProduct, applyProductEdit } from '../state.js';
+import { launchBoom } from '../popularity.js';
 import { drinkSVG, LIQUID_BY_GENRE } from '../render/art.js';
 import { normalizeLabel } from '../state.js';
 import { fileToDataURL, storeImage, collectGarbage, getImage } from '../images.js';
@@ -288,12 +289,12 @@ export function mount(el, s, key) {
     const input = clone(d);
     delete drafts[key];
     update((st) => {
-      if (key === 'new') { st.products.unshift(makeProduct(input)); st.stats.developed = Math.max(st.stats.developed || 0, st.products.length - 1) + 1; }
+      if (key === 'new') { const np = makeProduct(input); np.boom = launchBoom(st.products, np.genre); st.products.unshift(np); st.stats.developed = Math.max(st.stats.developed || 0, st.products.length - 1) + 1; }
       else { const p = st.products.find((x) => x.id === key); if (p) applyProductEdit(p, input); }
       collectGarbage(st, draftImages());
     });
     se(key === 'new' ? 'success' : 'confirm');
-    toast(key === 'new' ? `「${name}」を開発しました` : '保存しました');
+    toast(key === 'new' ? `「${name}」を発売しました！ 新発売でよく売れます` : '保存しました');
     location.hash = '#products';
   });
 }

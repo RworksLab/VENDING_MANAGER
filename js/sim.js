@@ -5,10 +5,12 @@
 //  - 長時間の放置：maxOfflineHours を超える分は計算しない（時計を進める不正の上限にもなる）
 // 販売数 ＝ 基本 × 人通り(場所×時間帯) × ジャンル相性 × 時間帯 × 季節(HOT/COLD) × 価格 × 人気度 × 陳列位置 × ゆらぎ
 // =============================================================
+import { popularityOf, popFactor, onSold, onNewDay } from './popularity.js';
 import {
   SIM, HOURLY_TRAFFIC, TIME_BANDS, LOCATION_GENRE, NIGHT_LOCATION, SEASON_TEMP,
-  findLocation, fairPrice, slotBonusOf, BALANCE, capOf, upgradeOf, UPKEEP, TROUBLE, NOTIFY, LOCATIONS, SUPPORT,
+  findLocation, fairPrice, slotBonusOf, BALANCE, capOf, upgradeOf, UPKEEP, TROUBLE, NOTIFY, LOCATIONS, SUPPORT, POP, regionOf, findRegion, fmtMoney,
 } from './config.js';
+import { regionBox, spend, earn, addRegionStat } from './money.js';
 import { update, getState, addNotice } from './state.js';
 import { dateKey, yen as yenText } from './util.js';
 import { factorsAt } from './events.js';
@@ -16,12 +18,12 @@ import { factorsAt } from './events.js';
 const TICK = SIM.tickMinutes * 60 * 1000;
 
 /** 適正価格（ジャンル・内容量・場所で決まる） */
-export const refPrice = (item, loc) => fairPrice(item.genre, item.volume, loc.spendMul);
+export const refPrice = (item, loc) => fairPrice(item.genre, item.volume, loc.spendMul) * regionOf(loc.id).scale;   // その地域のお金
 /** 混み具合による「高くても買う」度合い（1 が基準） */
 export const toleranceOf = (crowd) => Math.min(SIM.crowdToleranceMax, Math.max(SIM.crowdToleranceMin, 1 + SIM.crowdTolerance * (crowd - 1)));
 /** 価格による売れ行きの倍率。受け入れられる値段（適正価格 × 混み具合）より高いと急に落ちる */
 export const priceFactor = (price, item, loc, crowd = 1) => {
-  const r = (refPrice(item, loc) * toleranceOf(crowd)) / Math.max(10, price);
+  const r = (refPrice(item, loc) * toleranceOf(crowd)) / Math.max(10 * regionOf(loc.id).scale, price);
   return Math.min(3, r ** (r >= 1 ? SIM.priceElasticityLow : SIM.priceElasticityHigh));
 };
 
@@ -30,7 +32,7 @@ export function crowdAt(m, at = Date.now(), s = getState()) {
   const loc = findLocation(m.locationId);
   const h = new Date(at).getHours();
   const night = h >= 22 || h < 6;
-  return HOURLY_TRAFFIC[h] * loc.trafficMul * (night ? NIGHT_LOCATION[loc.id] ?? 1 : 1) * factorsAt(s, at).traffic(loc.id);
+  return HOURLY_TRAFFIC[h] * loc.trafficMul * (night ? NIGHT_LOCATION[loc.id] ?? 1 : 1) * factorsAt(s, at, regionOf(loc.id).id).traffic(loc.id);
 }
 
 /** 1スロットの期待販売数（本/時）。乱数なし。画面の目安表示にも使う */
@@ -45,11 +47,12 @@ export function expectedPerHour(m, slotIndex, at = Date.now(), s = getState()) {
   const traffic = HOURLY_TRAFFIC[h] * loc.trafficMul * (night ? NIGHT_LOCATION[loc.id] ?? 1 : 1);
   const affinity = LOCATION_GENRE[loc.id]?.[g] ?? 1;
   const band = TIME_BANDS.find((b) => h >= b.from && h < b.to)?.genres?.[g] ?? 1;
-  const season = SEASON_TEMP[sl.item.temp]?.[d.getMonth()] ?? 1;
-  const pop = s.products.find((p) => p.id === sl.item.productId)?.popularity ?? 50;
-  const popF = 0.8 + pop / 250;
+  const season = regionOf(m.locationId).id === 'hi' ? (sl.item.temp === 'hot' ? 0.55 : 1.1)   // ハワイは一年中あたたかい
+    : SEASON_TEMP[sl.item.temp]?.[d.getMonth()] ?? 1;
+  const prod = s.products.find((p) => p.id === sl.item.productId);
   // 天候・イベント（仕様書 11章）
-  const fx = factorsAt(s, at);
+  const fx = factorsAt(s, at, regionOf(m.locationId).id);
+  const popF = popFactor(prod ? popularityOf(prod, at, { buzz: fx.buzz(prod.id) }) : 50);   // SNSでバズり中は人気100
   const event = fx.traffic(loc.id) * fx.sales(loc.id) * fx.genre(g) * fx.temp(sl.item.temp)
     * (h >= 18 && h < 22 ? fx.evening(loc.id) : 1) * ((m.upgrades?.ecash || 0) > 0 ? fx.ecash : 1);
   return SIM.basePerHour * traffic * affinity * band * season * priceFactor(sl.price, sl.item, loc, traffic * fx.traffic(loc.id)) * popF
@@ -63,11 +66,13 @@ export const upgradeFactor = (m) => (1 + lv(m, 'ecash') * upgradeOf('ecash').per
 
 /** 1台の維持費（円/日）の内訳 */
 export function upkeepOf(m, at = Date.now(), s = getState()) {
-  const elecRate = s ? factorsAt(s, at).elec : 1;   // 電気代割引イベント
-  const electricity = UPKEEP.electricityPerDay * Math.max(0, 1 - lv(m, 'cooling') * upgradeOf('cooling').per) * elecRate;
+  const elecRate = s ? factorsAt(s, at, regionOf(m.locationId).id).elec : 1;   // 電気代割引イベント
+  const sc = regionOf(m.locationId).scale, dec = regionOf(m.locationId).dec;   // 海外はその地域のお金
+  const round = (v) => (dec ? Math.round(v * 100) / 100 : Math.round(v));
+  const electricity = UPKEEP.electricityPerDay * sc * Math.max(0, 1 - lv(m, 'cooling') * upgradeOf('cooling').per) * elecRate;
   const place = findLocation(m.locationId).upkeepPerDay;
-  const maintenance = Object.values(m.upgrades || {}).reduce((a, b) => a + b, 0) * UPKEEP.maintenancePerLevel;
-  return { electricity: Math.round(electricity), place, maintenance, total: Math.round(electricity + place + maintenance) };
+  const maintenance = Object.values(m.upgrades || {}).reduce((a, b) => a + b, 0) * UPKEEP.maintenancePerLevel * sc;
+  return { electricity: round(electricity), place, maintenance: round(maintenance), total: round(electricity + place + maintenance) };
 }
 
 /** その時刻にトラブルで止まっているか */
@@ -98,6 +103,9 @@ function dayBucket(st, at) {
 function rollDay(st, at) {
   const key = dateKey(at);
   if (st.today.date === key || key < st.today.date) return;
+  const rb = onNewDay(st, at);
+  if (rb) st.stats.reboomCount = (st.stats.reboomCount || 0) + 1;
+  if (rb) addNotice(st, `「${rb.name}」が再ブーム！ ${POP.reboomDays}日間よく売れます`, { type: 'events', target: '#products' });
   st.dailyHistory.push({ date: st.today.date, sales: st.today.sales, units: st.today.units, byMachine: st.today.byMachine });
   if (st.dailyHistory.length > 400) st.dailyHistory.shift();
   st.today = { date: key, sales: 0, units: 0, byMachine: {} };
@@ -124,6 +132,23 @@ function settleUpkeep(st, at) {
   addNotice(st, `${mo}/${d}の維持費 ${yenText(pay)} を支払いました${pay < amt ? `（${yenText(amt - pay)} は免除）` : ''}`);
 }
 
+/** 海外の維持費：地域ごとに貯めて、日付が変わったらその地域のお金で払う（足りなければ借金） */
+function settleRegionUpkeep(st, rid, at) {
+  const b = regionBox(st, rid);
+  const key = dateKey(at);
+  if (!b.upkeepDue) { b.upkeepDue = { date: key, amount: 0 }; return; }
+  if (b.upkeepDue.date === key || key < b.upkeepDue.date) return;
+  const amt = Math.round(b.upkeepDue.amount * 100) / 100;
+  b.upkeepDue = { date: key, amount: 0 };
+  if (!amt) return;
+  const floor = SUPPORT.debtFloor * findRegion(rid).scale;
+  const pay = Math.min(amt, Math.max(0, b.wallet - floor));
+  spend(st, rid, pay);
+  b.totalUpkeep = Math.round(((b.totalUpkeep || 0) + pay) * 100) / 100;
+  addRegionStat(st, rid, key, 'upkeep', pay);
+  addNotice(st, `${findRegion(rid).name}の維持費 ${fmtMoney(rid, pay)} を支払いました`);
+}
+
 /** 今日の維持費の見込み（まだ支払っていないぶん） */
 export const upkeepDueToday = (s = getState()) => (s.upkeepDue?.date === dateKey() ? Math.round(s.upkeepDue.amount) : 0);
 
@@ -132,7 +157,7 @@ export const upkeepDueToday = (s = getState()) => (s.upkeepDue?.date === dateKey
  */
 export function runSimulation(now = Date.now()) {
   const s = getState();
-  const result = { units: 0, sales: 0, ticks: 0, gains: {}, soldOut: [], from: s.clock.lastSimAt, to: now };
+  const result = { units: 0, sales: 0, abroad: {}, ticks: 0, gains: {}, soldOut: [], from: s.clock.lastSimAt, to: now };
   if (now < s.clock.lastSimAt + TICK) return result;           // 時計の巻き戻し・1刻み未満は何もしない
 
   update((st) => {
@@ -149,7 +174,9 @@ export function runSimulation(now = Date.now()) {
       for (const m of st.machines) {
         if (m.open === false) continue;           // 営業開始前（チュートリアル中）
         // 維持費は日割りで貯めるだけ（支払いは翌日の始めにまとめて）
-        st.upkeepDue.amount += upkeepOf(m, at, st).total / ticksPerDay;
+        const rid = regionOf(m.locationId).id;
+        if (rid === 'jp') st.upkeepDue.amount += upkeepOf(m, at, st).total / ticksPerDay;
+        else { settleRegionUpkeep(st, rid, at); regionBox(st, rid).upkeepDue.amount += upkeepOf(m, at, st).total / ticksPerDay; }
         // トラブル（防犯性能で起きにくくなる）
         if (!isDown(m, at)) {
           const chance = (TROUBLE.perDayChance / ticksPerDay) * Math.max(0, 1 - lv(m, 'security') * upgradeOf('security').per);
@@ -173,24 +200,40 @@ export function runSimulation(now = Date.now()) {
           const yenAmt = n * sl.price;
           mSales += yenAmt; mUnits += n;
           const p = st.products.find((x) => x.id === sl.item.productId);
-          if (p) { p.sold += n; p.revenue += yenAmt; }
+          if (p) {
+            p.sold += n; onSold(p, n);
+            if (rid === 'jp') p.revenue += yenAmt;                // 商品の売上（円）は日本の分だけ
+            else { const a = ((p.abroad ||= {})[rid] ||= { sold: 0, revenue: 0 }); a.sold += n; a.revenue = Math.round((a.revenue + yenAmt) * 100) / 100; }
+          }
           if (sl.stock === 0) { result.soldOut.push(`${m.name}：${sl.item.name}`); addNotice(st, `${m.name}の「${sl.item.name}」が売り切れました`, { type: 'soldOut', target: `#refill-${m.id}` }); }
           else if (before > lowLine(m) && sl.stock <= lowLine(m)) addNotice(st, `${m.name}の「${sl.item.name}」が残りわずかです（${sl.stock}本）`, { type: 'lowStock', target: `#refill-${m.id}` });
         });
         if (!mUnits) continue;
-        m.totalSales += mSales; m.totalUnits += mUnits;
-        st.money += mSales;
-        st.stats.totalSales += mSales; st.stats.totalUnits += mUnits;
-        day.sales += mSales; day.units += mUnits;
+        mSales = Math.round(mSales * 100) / 100;
+        m.totalSales = Math.round((m.totalSales + mSales) * 100) / 100; m.totalUnits += mUnits;
+        st.stats.totalUnits += mUnits;
+        if (rid === 'jp') {
+          st.money += mSales;
+          st.stats.totalSales += mSales;
+          day.sales += mSales; day.units += mUnits;
+        } else {                                            // 海外の売上はその地域のお金で
+          earn(st, rid, mSales);
+          const b = regionBox(st, rid);
+          b.totalSales = Math.round((b.totalSales + mSales) * 100) / 100;
+          b.totalUnits = (b.totalUnits || 0) + mUnits;
+          addRegionStat(st, rid, dateKey(at), 'sales', mSales);
+          addRegionStat(st, rid, dateKey(at), 'units', mUnits);
+        }
         const bm = day.byMachine[m.id] || (day.byMachine[m.id] = { sales: 0, units: 0 });
         const step = NOTIFY.salesStep;
-        if (day === st.today && Math.floor(bm.sales / step) < Math.floor((bm.sales + mSales) / step)) {
+        if (rid === 'jp' && day === st.today && Math.floor(bm.sales / step) < Math.floor((bm.sales + mSales) / step)) {
           addNotice(st, `${m.name}の本日の売上が${yenText(Math.floor((bm.sales + mSales) / step) * step)}を超えました`, { type: 'sales', target: `#machine-${m.id}` });
         }
-        bm.sales += mSales; bm.units += mUnits;
+        bm.sales = Math.round((bm.sales + mSales) * 100) / 100; bm.units += mUnits;
         st.salesLog.unshift({ at, machineId: m.id, units: mUnits, sales: mSales });
         result.gains[m.id] = (result.gains[m.id] || 0) + mSales;
-        result.units += mUnits; result.sales += mSales;
+        result.units += mUnits;
+        if (rid === 'jp') result.sales += mSales; else result.abroad[rid] = Math.round(((result.abroad[rid] || 0) + mSales) * 100) / 100;
       }
       t += TICK;
       result.ticks += 1;

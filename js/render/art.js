@@ -1,7 +1,7 @@
 // =============================================================
 // 商品・自販機・街並みの SVG 描画（イラスト調：紺の輪郭線＋フラット塗り）
 // =============================================================
-import { MACHINE_MODELS } from '../config.js';
+import { MACHINE_MODELS, regionOf, fmtMoney } from '../config.js';
 import { esc, num } from '../util.js';
 import { getImage } from '../images.js';
 
@@ -258,11 +258,64 @@ function roundedPoly(pts, r) {
  * 自販機本体（左側面が見える立体イラスト）。強化による見た目の変化はなし。
  * 本体の外形は側面と前面を 1 本の輪郭で描き、角はすべて同じ半径で丸める。
  */
+/** 本体の柄（色の上に重ねる塗り）。id + 'p' で参照する */
+function patternDefs(id, pattern, base) {
+  if (pattern === 'stripe') {
+    return `<pattern id="${id}p" patternUnits="userSpaceOnUse" width="26" height="26" patternTransform="rotate(-35)">
+      <rect width="26" height="26" fill="none"/><rect width="11" height="26" fill="#fff" opacity=".32"/></pattern>`;
+  }
+  if (pattern === 'metallic') {
+    // 影は本体と同じ色相の濃い色で付け（黒を使わない）、白の硬い反射を斜めに入れて光沢を出す
+    const dk = shade(base, -0.35);
+    return `<linearGradient id="${id}p" x1="0" y1="0" x2="1" y2=".55">
+      <stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".2" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset=".36" stop-color="#fff" stop-opacity=".85"/><stop offset=".36" stop-color="${dk}" stop-opacity=".12"/>
+      <stop offset=".43" stop-color="${dk}" stop-opacity=".12"/><stop offset=".43" stop-color="#fff" stop-opacity=".7"/>
+      <stop offset=".455" stop-color="#fff" stop-opacity=".7"/><stop offset=".455" stop-color="${dk}" stop-opacity="0"/>
+      <stop offset=".82" stop-color="${dk}" stop-opacity=".4"/><stop offset=".93" stop-color="${dk}" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".5"/></linearGradient>`;
+  }
+  const pat = (w, h, body, rot = 0) => `<pattern id="${id}p" patternUnits="userSpaceOnUse" width="${w}" height="${h}"${rot ? ` patternTransform="rotate(${rot})"` : ''}>${body}</pattern>`;
+  if (pattern === 'dots') return pat(28, 28, '<circle cx="7" cy="7" r="5.5" fill="#fff" opacity=".5"/><circle cx="21" cy="21" r="5.5" fill="#fff" opacity=".5"/>');
+  if (pattern === 'leaf') {
+    const leaf = (x, y, r) => `<path d="M${x} ${y}q10 -14 22 -6q-6 14 -22 6z" fill="#fff" opacity=".42" transform="rotate(${r} ${x} ${y})"/><path d="M${x} ${y}q10 -4 20 -5" stroke="#fff" stroke-width="1.2" opacity=".6" fill="none" transform="rotate(${r} ${x} ${y})"/>`;
+    return pat(44, 44, leaf(4, 18, -10) + leaf(24, 40, 20));
+  }
+  if (pattern === 'seigaiha') {
+    const arcs = (cx, cy) => [12, 8, 4].map((r) => `<path d="M${cx - r} ${cy}a${r} ${r} 0 0 1 ${r * 2} 0" fill="none" stroke="#fff" stroke-width="1.6" opacity=".55"/>`).join('');
+    return pat(24, 12, arcs(0, 12) + arcs(24, 12) + arcs(12, 6).replace(/opacity=".55"/g, 'opacity=".4"'));
+  }
+  if (pattern === 'sakura') {
+    const flower = (x, y, s) => Array.from({ length: 5 }, (_, i) => `<ellipse cx="${x}" cy="${y - 5 * s}" rx="${3.4 * s}" ry="${5.4 * s}" fill="#ffd9e6" opacity=".85" transform="rotate(${i * 72} ${x} ${y})"/>`).join('') + `<circle cx="${x}" cy="${y}" r="${1.8 * s}" fill="#ff9fbd"/>`;
+    return pat(48, 48, flower(12, 14, 1) + flower(36, 38, 0.8));
+  }
+  if (pattern === 'hibiscus') {
+    const fl = (x, y) => Array.from({ length: 5 }, (_, i) => `<ellipse cx="${x}" cy="${y - 7}" rx="5" ry="7.5" fill="#fff" opacity=".55" transform="rotate(${i * 72} ${x} ${y})"/>`).join('') + `<circle cx="${x}" cy="${y}" r="2.6" fill="#ffd04a"/>`;
+    return pat(56, 56, fl(14, 16) + fl(42, 44));
+  }
+  if (pattern === 'wave') return pat(40, 20, '<path d="M0 14q10 -12 20 0t20 0" stroke="#fff" stroke-width="3" fill="none" opacity=".5"/><path d="M0 6q10 -8 20 0t20 0" stroke="#fff" stroke-width="1.6" fill="none" opacity=".35"/>');
+  if (pattern === 'tropical') {
+    const mon = (x, y, r) => `<g transform="rotate(${r} ${x} ${y})"><path d="M${x} ${y}c-14 -4 -16 -22 0 -26c16 4 14 22 0 26z" fill="#2f9e64" opacity=".55"/><path d="M${x} ${y}v-25M${x} ${y - 8}l-7 -5M${x} ${y - 15}l7 -5M${x} ${y - 8}l7 -5" stroke="#fff" stroke-width="1.4" opacity=".6"/></g>`;
+    return pat(52, 52, mon(14, 28, -20) + mon(40, 52, 25) + '<circle cx="40" cy="12" r="4" fill="#ffd04a" opacity=".7"/>');
+  }
+  if (pattern === 'gold') {
+    return `<linearGradient id="${id}p" x1="0" y1="0" x2="1" y2=".55">
+      <stop offset="0" stop-color="#fff6c8" stop-opacity=".75"/><stop offset=".2" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fffbe6" stop-opacity=".9"/>
+      <stop offset=".36" stop-color="#fffbe6" stop-opacity=".9"/><stop offset=".36" stop-color="#8a5a00" stop-opacity=".12"/>
+      <stop offset=".43" stop-color="#8a5a00" stop-opacity=".12"/><stop offset=".43" stop-color="#fff" stop-opacity=".75"/>
+      <stop offset=".455" stop-color="#fff" stop-opacity=".75"/><stop offset=".455" stop-color="#8a5a00" stop-opacity="0"/>
+      <stop offset=".82" stop-color="#8a5a00" stop-opacity=".35"/><stop offset="1" stop-color="#fff3c0" stop-opacity=".6"/></linearGradient>`;
+  }
+  return '';
+}
+
 export function machineSVG(machine, { compact = false, light = null } = {}) {   // light：'night' | 'evening'（設置場所の背景で灯りを付ける）
   const id = nid();
   const model = MACHINE_MODELS[machine.modelId];
   const cols = model.cols, rows = Math.ceil(machine.slots.length / cols);
-  const B = machine.color || model.color;
+  const B = machine.pattern === 'gold' ? '#d9a62e' : machine.color || model.color;   // ゴールドは色に関係なく全体を金色に
   const O = OUTLINE, sw = 'stroke-width="3" stroke-linejoin="round"';
   const R = 8;                                                     // 角の丸み：本体も部品もすべてこの値でそろえる
   const r = R;
@@ -288,7 +341,7 @@ export function machineSVG(machine, { compact = false, light = null } = {}) {   
       if (slot.item) {
         cells += `<g opacity="${out ? 0.35 : 1}"><svg x="${cx + 3}" y="${ry}" width="${cw - 6}" height="66" viewBox="0 0 60 130" preserveAspectRatio="xMidYMax meet">${inner(drinkSVG(slot.item))}</svg></g>`;
         cells += `<rect x="${mid - 20}" y="${ry + 70}" width="40" height="16" rx="${R}" fill="${out ? '#e5484d' : '#3b4466'}"/>
-          ${compact ? '' : `<text x="${mid}" y="${ry + 82}" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">${out ? '売切' : `${num(slot.price)}円`}</text>`}`;
+          ${compact ? '' : `<text x="${mid}" y="${ry + 82}" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">${out ? '売切' : regionOf(machine.locationId).dec ? fmtMoney(regionOf(machine.locationId).id, slot.price) : `${num(slot.price)}円`}</text>`}`;
       } else {
         cells += `<rect x="${cx + 10}" y="${ry + 14}" width="${cw - 20}" height="48" rx="${R}" fill="none" stroke="#9fb3c8" stroke-dasharray="4 4"/>
           <rect x="${mid - 20}" y="${ry + 70}" width="40" height="16" rx="${R}" fill="#c7d2de"/>`;
@@ -305,6 +358,7 @@ export function machineSVG(machine, { compact = false, light = null } = {}) {   
   return `<svg class="machine" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(machine.name)}">
   <defs><clipPath id="${id}w"><rect x="${wx}" y="${wy}" width="${ww}" height="${wh}" rx="${R}"/></clipPath>
     <clipPath id="${id}b"><path d="${body}"/></clipPath>
+    ${patternDefs(id, machine.pattern, B)}
     ${light ? `<filter id="${id}g" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="10"/></filter>` : ''}</defs>
   <ellipse cx="${fx + fw / 2 - D / 2}" cy="${bottom + 18}" rx="${fw / 2 + D}" ry="11" fill="#0e1633" opacity="${light === 'night' ? 0.4 : 0.16}"/>
   ${light === 'night' ? `<ellipse cx="${fx + fw / 2 - D / 2}" cy="${bottom + 14}" rx="${fw / 2 - 10}" ry="6" fill="#0e1633" opacity=".35"/>` : ''}
@@ -317,6 +371,7 @@ export function machineSVG(machine, { compact = false, light = null } = {}) {   
     <path d="M${fx} ${lowY + 54}L${fx + fw} ${lowY - 6}V${bottom}H${fx}z" fill="${shade(B, 0.62)}"/>
     <path d="M${fx + fw} ${lowY + 34}V${bottom}H${fx + 150}z" fill="${shade(B, 0.25)}"/>
     <path d="${sideFill}" fill="${shade(B, -0.08)}"/>
+    ${machine.pattern ? `<g clip-path="url(#${id}b)"><path d="M${fx} ${lowY + 54}L${fx + fw} ${lowY - 6}V${bottom}H${fx}z" fill="url(#${id}p)"/><path d="${sideFill}" fill="url(#${id}p)"/></g>` : ''}
     <path d="M${fx - D + 7} ${fy + back + 12}V${bottom - back - 12}" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".4"/>
   </g>
   <path d="M${fx} ${fy}V${bottom}" stroke="${O}" stroke-width="3" clip-path="url(#${id}b)"/>
@@ -325,6 +380,7 @@ export function machineSVG(machine, { compact = false, light = null } = {}) {   
     <rect x="${wx - 10}" y="${wy - 10}" width="${ww + 20}" height="${wh + 20}" rx="${R + 6}" fill="#fff3c0" opacity="${light === 'night' ? 1 : 0.5}" filter="url(#${id}g)"/>
     <rect x="${fx + 12}" y="${fy + 12}" width="${fw - 24}" height="46" rx="${R}" fill="${B}" opacity="${light === 'night' ? 0.9 : 0.5}" filter="url(#${id}g)"/>` : ''}
   <rect x="${fx + 12}" y="${fy + 12}" width="${fw - 24}" height="46" rx="${R}" fill="${B}" stroke="${O}" ${sw}/>
+  ${machine.pattern ? `<rect x="${fx + 13.5}" y="${fy + 13.5}" width="${fw - 27}" height="43" rx="${R - 1}" fill="url(#${id}p)"/>` : ''}
   <path d="M${fx + 120} ${fy + 13.5}h34l-26 43h-34zM${fx + 166} ${fy + 13.5}h12l-26 43h-12z" fill="#fff" opacity=".22"/>
   <g transform="translate(${fx + fw / 2} ${fy + 35})" stroke="${O}" stroke-width="2.2" stroke-linejoin="round">
     <path d="M-9 -8h18l-2.5 19h-13z" fill="#fff"/><path d="M-11 -12h22v4h-22z" fill="#fff"/><path d="M2 -12l3-6" fill="none" stroke-linecap="round"/>
@@ -389,6 +445,12 @@ const GROUND = {
   park:        { day: '#e8dcc3', night: '#474a64', line: '#d6c7a8' },
   tourist:     { day: '#dcd4c6', night: '#43465f', line: '#c6bcab' },
   school:      { day: '#dedad3', night: '#40476a', line: '#cbc5bb' },
+  waikiki:     { day: '#efdcb2', night: '#4a4a62', line: '#e0c994' },
+  alamoana:    { day: '#e4e0d8', night: '#40476a', line: '#d2ccc0' },
+  downtown:    { day: '#dadfe5', night: '#3b4466', line: '#c6ccd4' },
+  diamondhead: { day: '#e2d3b6', night: '#47465c', line: '#cdbb97' },
+  northshore:  { day: '#f0dfb6', night: '#4a4a62', line: '#e0c994' },
+  airport:     { day: '#dfe3e8', night: '#3b4466', line: '#c8ced6' },
 };
 /** 地面の色（ページの下の余白も同じ色にする） */
 export const groundColor = (loc, tod = timeOfDay()) => (GROUND[loc] || GROUND.residential)[tod === 'night' ? 'night' : 'day'];
@@ -473,8 +535,12 @@ function ground(P, loc) {
   const g = GROUND[loc] || GROUND.residential;
   const base = P.night ? g.night : g.day, line = P.night ? '#000' : g.line;
   let s = `<rect y="468" width="900" height="92" fill="${base}"/>`;
-  s += `<rect y="466" width="900" height="8" fill="${P.night ? '#555d80' : '#c4bcb0'}"/>`;          // 縁石
-  if (loc === 'park') {
+  const beach = loc === 'waikiki' || loc === 'northshore';
+  if (!beach) s += `<rect y="466" width="900" height="8" fill="${P.night ? '#555d80' : '#c4bcb0'}"/>`;          // 縁石
+  if (beach) {                                           // 砂浜
+    s += Array.from({ length: 70 }, (_, i) => `<circle cx="${(i * 53) % 900}" cy="${478 + (i * 17) % 78}" r="${1 + (i % 3) * 0.6}" fill="${line}" opacity="${P.night ? 0.15 : 0.7}"/>`).join('');
+    s += `<path d="M0 520q120 -10 240 0t240 0t240 0t240 0" stroke="${line}" stroke-width="2" fill="none" opacity="${P.night ? 0.12 : 0.6}"/>`;
+  } else if (loc === 'park') {
     s += `<path d="M0 500q450 -16 900 0V560H0z" fill="${P.night ? '#3f5a52' : '#a7d98b'}" opacity=".55"/>`;
     s += Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 47) % 900}" cy="${480 + (i * 13) % 70}" r="${1.5 + (i % 3)}" fill="${line}" opacity="${P.night ? 0.15 : 0.5}"/>`).join('');
   } else {
@@ -484,13 +550,89 @@ function ground(P, loc) {
     if (loc === 'station') s += `<rect y="478" width="900" height="10" fill="#f2c12e" opacity="${P.night ? 0.5 : 0.85}"/>${Array.from({ length: 60 }, (_, i) => `<circle cx="${i * 15 + 7}" cy="483" r="1.6" fill="#c99a12" opacity=".7"/>`).join('')}`;
     if (loc === 'tourist') s += Array.from({ length: 14 }, (_, i) => `<rect x="${i * 66 + 8}" y="476" width="58" height="26" rx="3" fill="${line}" opacity="${P.night ? 0.1 : 0.45}"/>`).join('');
   }
-  s += `<circle cx="760" cy="520" r="14" fill="none" stroke="${line}" stroke-width="2.5" opacity="${P.night ? 0.2 : 0.9}"/>`;      // マンホール
+  if (!beach) s += `<circle cx="760" cy="520" r="14" fill="none" stroke="${line}" stroke-width="2.5" opacity="${P.night ? 0.2 : 0.9}"/>`;      // マンホール
   return s;
 }
+
+/** ヤシの木（横から）。lean：幹の傾き（右が正） */
+function palmSide(P, x, base, h, lean = 0.15) {
+  const tx = x + h * lean, ty = base - h;
+  const trunk = P.night ? '#4a3f52' : '#a07548', leaf = P.night ? '#2c5e4c' : '#3fa55a', leaf2 = P.night ? '#24503f' : '#2f8f4a';
+  const rings = Array.from({ length: 7 }, (_, i) => { const t = (i + 1) / 8; const cx = x + (tx - x) * t * t; const cy = base - h * t; return `<path d="M${cx - 6} ${cy}h12" stroke="${P.night ? '#3a3144' : '#80592f'}" stroke-width="2"/>`; }).join('');
+  const frond = (ang, len, c) => { const a = (ang * Math.PI) / 180, ex = tx + Math.cos(a) * len, ey = ty + Math.sin(a) * len * 0.55 + len * 0.25;
+    const mx = tx + Math.cos(a) * len * 0.5, my = ty + Math.sin(a) * len * 0.3 - 14;
+    return `<path d="M${tx} ${ty}Q${mx} ${my} ${ex} ${ey}Q${mx} ${my + 16} ${tx} ${ty + 4}z" fill="${c}"/>`; };
+  return `<path d="M${x - 7} ${base}Q${x + (tx - x) * 0.2} ${base - h * 0.6} ${tx - 4} ${ty}h8Q${x + (tx - x) * 0.2 + 8} ${base - h * 0.6} ${x + 7} ${base}z" fill="${trunk}"/>${rings}
+    ${[[200, 70, leaf2], [-20, 70, leaf2], [160, 64, leaf], [20, 64, leaf], [235, 54, leaf], [-55, 54, leaf], [100, 40, leaf2]].map(([g, l, c]) => frond(g, l, c)).join('')}
+    <circle cx="${tx - 4}" cy="${ty + 6}" r="5" fill="${P.night ? '#4a3f2a' : '#7a5a2a'}"/><circle cx="${tx + 5}" cy="${ty + 7}" r="5" fill="${P.night ? '#4a3f2a' : '#7a5a2a'}"/>`;
+}
+/** 海（水平線から手前まで） */
+const ocean = (P, top, bottom = 470) => `<rect y="${top}" width="900" height="${bottom - top}" fill="${P.night ? '#1f3566' : '#3fb6e0'}"/>
+  <rect y="${top}" width="900" height="6" fill="${P.night ? '#2a4378' : '#7fd3f0'}"/>
+  ${Array.from({ length: 14 }, (_, i) => `<path d="M${(i * 137) % 900} ${top + 18 + (i * 23) % (bottom - top - 24)}h${30 + (i % 3) * 14}" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity="${P.night ? 0.15 : 0.55}"/>`).join('')}
+  ${P.night ? `<path d="M700 ${top + 4}L740 ${bottom}h40L720 ${top + 4}z" fill="#fff6d6" opacity=".18"/>` : ''}`;
+const surfboard = (x, base, c, rot = 0) => `<g transform="rotate(${rot} ${x} ${base})"><ellipse cx="${x}" cy="${base - 46}" rx="12" ry="48" fill="${c}" stroke="${OUTLINE}" stroke-width="2.5"/><path d="M${x} ${base - 92}v90" stroke="#fff" stroke-width="3" opacity=".7"/></g>`;
 
 // ---------- エリアごとの景色（地面より奥） ----------
 function townLayer(loc, P) {
   switch (loc) {
+    // ---------- ハワイ ----------
+    case 'waikiki':
+      return `<path d="M-20 330Q60 250 150 262Q220 230 280 300L320 330z" fill="${P.night ? '#2e3d63' : '#8fae8a'}"/>
+        <path d="M30 330Q90 270 150 275Q205 255 250 312" stroke="${P.night ? '#26345a' : '#7a9a74'}" stroke-width="6" fill="none"/>
+        ${ocean(P, 330)}
+        ${tower(P, 620, 170, 110, P.night ? P.b2 : '#f4efe6', 3, { cap: true })}${tower(P, 740, 210, 130, P.night ? P.b1 : '#eaf2f8', 5, { cap: true })}
+        <path d="M0 420Q450 400 900 420V470H0z" fill="${P.night ? '#4a4a62' : '#efdcb2'}"/>
+        ${surfboard(560, 470, '#f2665a', -8)}${surfboard(590, 470, '#ffd04a', 6)}
+        <path d="M340 470V392" stroke="${P.pole}" stroke-width="4"/><path d="M290 396Q340 360 390 396z" fill="#f2665a"/><path d="M315 396Q340 366 365 396" fill="#fff" opacity=".5"/>
+        ${palmSide(P, 120, 470, 230, 0.25)}${palmSide(P, 220, 470, 170, -0.1)}${palmSide(P, 840, 470, 250, -0.22)}
+        ${lamp(P, 700, 330, true)}`;
+    case 'northshore':
+      return `${ocean(P, 300)}
+        ${[[60, 330], [330, 315], [620, 335]].map(([x, y]) => `<path d="M${x} ${y + 40}Q${x + 60} ${y - 30} ${x + 140} ${y + 10}Q${x + 110} ${y - 6} ${x + 96} ${y + 16}Q${x + 140} ${y + 30} ${x + 200} ${y + 40}z" fill="${P.night ? '#2a4378' : '#5cc6ea'}"/>
+          <path d="M${x + 60} ${y + 8}Q${x + 100} ${y - 20} ${x + 140} ${y + 10}" stroke="#fff" stroke-width="5" fill="none" opacity="${P.night ? 0.3 : 0.9}" stroke-linecap="round"/>`).join('')}
+        <path d="M0 410Q450 390 900 410V470H0z" fill="${P.night ? '#4a4a62' : '#f0dfb6'}"/>
+        <rect x="560" y="378" width="170" height="70" rx="12" fill="${P.night ? '#c9c4d6' : '#ffffff'}"/><rect x="560" y="392" width="170" height="10" fill="#ffd04a"/>
+        <rect x="586" y="410" width="60" height="26" rx="4" fill="${P.night ? '#ffe7a3' : '#bfe3f7'}"/>${glow(P, 616, 423, 40, '#ffe7a3', 0.4)}
+        <circle cx="590" cy="452" r="14" fill="#2b3352"/><circle cx="700" cy="452" r="14" fill="#2b3352"/>
+        ${surfboard(380, 460, '#5aa8f2', -6)}${surfboard(408, 460, '#f2665a', 4)}${surfboard(436, 460, '#3fb55a', 10)}
+        ${palmSide(P, 90, 470, 240, 0.2)}${palmSide(P, 820, 470, 210, -0.18)}`;
+    case 'alamoana':
+      return `${farCity(P)}
+        <rect x="150" y="250" width="600" height="220" rx="8" fill="${P.night ? P.b1 : '#f6e9dc'}"/>
+        <rect x="140" y="240" width="620" height="16" rx="6" fill="${P.night ? P.roof : '#e3b48f'}"/>
+        ${windows(P, 172, 276, 12, 2, 32, 30, 15, 18, 4, 3)}
+        <rect x="380" y="380" width="140" height="90" fill="${P.night ? '#ffe7a3' : '#bfe3f7'}"/>${glow(P, 450, 420, 90, '#ffe7a3', 0.35)}
+        ${['#f2665a', '#ffd04a', '#5aa8f2', '#3fb55a'].map((c, i) => `<rect x="${200 + i * 140}" y="262" width="22" height="70" rx="3" fill="${c}"/>`).join('')}
+        ${palmSide(P, 110, 470, 220, 0.18)}${palmSide(P, 800, 470, 230, -0.2)}${palmSide(P, 560, 470, 150, 0.05)}
+        ${lamp(P, 300, 320)}`;
+    case 'downtown':
+      return `${farCity(P, 330)}
+        ${tower(P, -10, 110, 150, P.b3, 1, { cap: true })}${tower(P, 160, 60, 120, P.glass, 2, { antenna: true, ww: 10, wh: 12, gy: 6 })}
+        ${tower(P, 600, 80, 140, P.glass, 4, { ww: 10, wh: 12, gy: 6 })}${tower(P, 760, 140, 150, P.b2, 6, { cap: true })}
+        <rect x="320" y="170" width="70" height="300" fill="${P.night ? P.b1 : '#f3ead8'}"/><path d="M312 172h86l-43 -40z" fill="${P.night ? P.roof : '#c9b18a'}"/>
+        <circle cx="355" cy="200" r="18" fill="#fff" stroke="${P.night ? P.roof : '#8a7350'}" stroke-width="4"/><path d="M355 200v-10M355 200l7 4" stroke="#555" stroke-width="2.5" stroke-linecap="round"/>
+        ${glow(P, 355, 200, 30, '#fff3c4', 0.4)}${windows(P, 334, 240, 2, 7, 16, 18, 10, 14, 8, 2)}
+        ${palmSide(P, 470, 470, 190, 0.1)}${palmSide(P, 250, 470, 160, -0.1)}
+        ${lamp(P, 560, 320, true)}`;
+    case 'diamondhead':
+      return `<path d="M-30 470L60 300Q130 220 230 210Q330 150 450 190Q560 160 640 240Q760 260 820 330L930 470z" fill="${P.night ? '#3b3f5e' : '#b8946a'}"/>
+        <path d="M60 300Q130 240 230 228Q330 172 450 206Q560 180 640 254" stroke="${P.night ? '#4a4e70' : '#d2b08a'}" stroke-width="10" fill="none" stroke-linecap="round"/>
+        <path d="M120 360Q300 300 520 330T860 380V470H80z" fill="${P.night ? '#2f5049' : '#8fc77a'}"/>
+        <path d="M200 470Q260 420 330 410T470 360" stroke="${P.night ? '#6a6680' : '#efe0bd'}" stroke-width="12" fill="none" stroke-linecap="round"/>
+        ${tree(P, 90, 470, 40, 1)}${palmSide(P, 760, 470, 220, -0.15)}${palmSide(P, 840, 470, 170, -0.25)}
+        <rect x="600" y="410" width="80" height="40" rx="4" fill="${P.night ? '#6c6a86' : '#8a5a3c'}"/><text x="640" y="436" text-anchor="middle" font-size="13" font-weight="900" fill="#fff" font-family="sans-serif">TRAIL</text>
+        <rect x="636" y="450" width="8" height="20" fill="${P.night ? '#6c6a86' : '#8a5a3c'}"/>`;
+    case 'airport':
+      return `<g transform="translate(560 120) rotate(-12)"><path d="M0 0h140q20 0 20 10t-20 10H0z" fill="#fff" stroke="${OUTLINE}" stroke-width="2.5"/>
+          <path d="M60 10l-30 46h22l40 -46zM60 10l-24 -36h18l34 36z" fill="#e9eef5" stroke="${OUTLINE}" stroke-width="2.5"/><path d="M0 10l-14 -22h14l14 22z" fill="#5aa8f2" stroke="${OUTLINE}" stroke-width="2.5"/>
+          ${P.night ? '<circle cx="150" cy="10" r="4" fill="#ff6b6b"/>' : ''}</g>
+        ${farCity(P, 380)}
+        <rect x="660" y="150" width="40" height="230" fill="${P.night ? P.b2 : '#e9eef5'}"/><path d="M640 150h80l-10 -40h-60z" fill="${P.night ? '#ffe7a3' : '#9fd0ef'}" stroke="${P.pole}" stroke-width="3"/>
+        <rect x="0" y="300" width="900" height="170" fill="${P.night ? P.b1 : '#f3f6fa'}"/><path d="M-10 300Q450 250 910 300z" fill="${P.night ? P.roof : '#cfd8e3'}"/>
+        <rect x="0" y="330" width="900" height="100" fill="${P.night ? '#ffe7a3' : '#bfe3f7'}" opacity="${P.night ? 0.85 : 1}"/>
+        ${Array.from({ length: 19 }, (_, i) => `<rect x="${i * 50}" y="330" width="4" height="100" fill="${P.night ? P.b2 : '#9fb3c8'}"/>`).join('')}${glow(P, 450, 380, 60, '#ffe7a3', 0.2)}
+        ${palmSide(P, 120, 470, 200, 0.15)}${palmSide(P, 800, 470, 200, -0.15)}`;
     case 'station': {
       const train = Array.from({ length: 6 }, (_, i) => {
         const x = -40 + i * 168;

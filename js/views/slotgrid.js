@@ -1,5 +1,5 @@
 // 自販機の並びのままスロットを並べるグリッド（補充・回収と並び替えで共用）
-import { MACHINE_MODELS, slotHintOf, slotMatches, capOf } from '../config.js';
+import { MACHINE_MODELS, slotHintOf, slotMatches, capOf, regionOf, fmtMoney } from '../config.js';
 import { drinkSVG } from '../render/art.js';
 import { esc, num } from '../util.js';
 
@@ -18,7 +18,7 @@ export function slotGrid(m, { selected = null, target = false, hints = true, pri
       ${h ? `<span class="sg-hint ${ok ? 'ok' : ''}">${ok ? '✓ ' : ''}${esc(h.text)}</span>` : ''}
       <span class="sg-art">${sl.item ? drinkSVG(sl.item) : '<span class="sg-empty">空き</span>'}</span>
       ${sl.item ? `<span class="sg-bar"><i style="width:${pct}%"></i></span>
-        <span class="sg-meta">${sl.stock ? `${sl.stock}/${cap}` : '売切'}${price ? `・${num(sl.price)}円` : ''}</span>` : '<span class="sg-meta">—</span>'}
+        <span class="sg-meta">${sl.stock ? `${sl.stock}/${cap}` : '売切'}${price ? `・${regionOf(m.locationId).dec ? fmtMoney(regionOf(m.locationId).id, sl.price) : `${num(sl.price)}円`}` : ''}</span>` : '<span class="sg-meta">—</span>'}
     </button>`;
   }).join('');
   return `<div class="sg" style="grid-template-columns:repeat(${model.cols},minmax(0,1fr))">${cells}</div>`;

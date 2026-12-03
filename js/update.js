@@ -31,6 +31,8 @@ function noteThisVersion(info) {
     const first = !st.meta.seenVersion;
     st.meta.seenVersion = info.version;
     if (first && !st.machines.length) return;                 // はじめて遊ぶ人には出さない
+    // 大きな更新は見出し（title）だけを出し、タップで target（例：#announce のお知らせポップアップ）を開く
+    if (info.title) { addNotice(st, info.title, { type: 'update', target: info.target }); return; }
     const notes = (info.notes || []).filter(Boolean);
     if (notes.length) addNotice(st, `アップデートしました：${notes.join('／')}`, { type: 'update' });
   });

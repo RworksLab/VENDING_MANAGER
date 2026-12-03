@@ -1,10 +1,11 @@
+import { ridOf } from '../money.js';
 import { machineSummary } from '../state.js';
-import { findLocation, TRAFFIC_WORD, BALANCE } from '../config.js';
+import { findLocation, TRAFFIC_WORD, BALANCE, fmtMoney, machinesIn } from '../config.js';
 import { machineSVG, drinkSVG, timeOfDay } from '../render/art.js';
 import { icon, ill, coin, weatherIcon } from '../icons.js';
 import { effectsForLocation } from '../events.js';
 import { yen, num, esc, fmtDateTime } from '../util.js';
-import { pageHead, locPill } from './parts.js';
+import { regionChip, pageHead, locPill } from './parts.js';
 import { expectedPerHour, isDown, upkeepOf } from '../sim.js';
 import { machineStatus } from '../render/map.js';
 import { openMachine } from '../actions.js';
@@ -27,14 +28,18 @@ export function salesPanel(s, m) {
   const pct = x.capacity ? Math.round((x.stock / x.capacity) * 100) : 0;
   return `<section class="wcard sales-card">
     <h2 class="wtitle">${ill('barsBlue')}売上状況</h2>
-    <div class="kpi">${coin('kpi-ic')}<div><small>本日の売上</small><b>${num(sales)}<em>円</em></b>${yesterdayDiff(s, m?.id)}</div></div>
+    <div class="kpi">${coin('kpi-ic')}<div><small>本日の売上</small><b>${m && ridOf(m.locationId) !== 'jp' ? fmtMoney(ridOf(m.locationId), sales) : `${num(sales)}<em>円</em>`}</b>${yesterdayDiff(s, m?.id)}</div></div>
     <div class="kpi">${ill('box', 'kpi-ic')}<div><small>現在の在庫</small><b>${num(x.stock)}<em>本</em> <span class="of">/ ${num(x.capacity)}<em>本</em></span></b></div></div>
     <div class="bar ${pct < 25 ? 'low' : ''}"><i style="width:${pct}%"></i></div>
   </section>`;
 }
 
+const amt = (m, v) => fmtMoney(ridOf(m.locationId), v);
+
 export function renderList(s) {
-  const cards = s.machines.map((m) => {
+  const rid = s.region || 'jp';
+  const ms = machinesIn(s, rid);
+  const cards = ms.map((m) => {
     const x = machineSummary(m);
     const today = s.today.byMachine[m.id]?.sales || 0;
     const pct = x.capacity ? Math.round((x.stock / x.capacity) * 100) : 0;
@@ -45,16 +50,16 @@ export function renderList(s) {
       <div class="mcard-body">
         <b class="mcard-name">${esc(m.name)}${st.down ? '<em class="tag red trouble-chip">トラブル発生中</em>' : ''}</b>
         ${locPill(findLocation(m.locationId).name)}
-        <div class="mcard-nums"><span><small>本日</small>${yen(today)}</span><span><small>累計</small>${yen(m.totalSales)}</span></div>
+        <div class="mcard-nums"><span><small>本日</small>${amt(m, today)}</span><span><small>累計</small>${amt(m, m.totalSales)}</span></div>
         <div class="bar ${pct < 25 ? 'low' : ''}"><i style="width:${pct}%"></i></div>
         <div class="mcard-foot"><span>${num(x.stock)} / ${num(x.capacity)}本</span>${x.soldOut ? `<span class="tag red">売切 ${x.soldOut}</span>` : ''}</div>
       </div>
     </a>`;
   }).join('');
 
-  return `${pageHead({ title: '自販機', ic: 'machine', right: `<span class="loc-pill">${ill('shop')}${s.machines.length} / ${BALANCE.maxMachines}</span>` })}
+  return `${pageHead({ title: '自販機', ic: 'machine', right: `${regionChip(s)}<span class="loc-pill">${ill('shop')}${ms.length} / ${BALANCE.maxMachines}</span>` })}
   <div class="mlist">${cards}
-    ${s.machines.length < BALANCE.maxMachines ? `<a class="mcard add" href="#buy-machine">${icon('plus')}<span>自販機を購入する</span>${icon('back', 'chev')}</a>` : ''}
+    ${ms.length < BALANCE.maxMachines ? `<a class="mcard add" href="#buy-machine">${icon('plus')}<span>自販機を購入する</span>${icon('back', 'chev')}</a>` : ''}
   </div>`;
 }
 
@@ -78,7 +83,7 @@ export function renderDetail(s, id) {
   const up = upkeepOf(m);
   const ev = effectsForLocation(s, m.locationId);
   const evRow = `<a class="ev-row" href="#events">${weatherIcon(ev.weather.id)}<b>${esc(ev.weather.name)}</b>
-    ${ev.events.map((e) => `<em class="chip-ev ${e.scale}">${esc(e.name)}</em>`).join('')}
+    ${ev.events.map((e) => `<em class="chip-ev ${e.scale}">${esc(e.name)}${e.target ? `：${esc(e.target)}` : ''}</em>`).join('')}
     <span class="ev-traffic ${ev.traffic > 1.01 ? 'up' : ev.traffic < 0.99 ? 'down' : ''}">${ev.traffic > 1.01 ? '人通り↑' : ev.traffic < 0.99 ? '人通り↓' : ''}</span></a>`;
   const closed = m.open === false ? `<div class="closed-bar"><span>${icon('alert')}営業していません</span><button class="btn primary" id="open-btn" data-open="${m.id}">営業開始</button></div>` : '';
   return `${pageHead({ title: '自販機詳細', ic: 'machine', back: '#machines', right: locPill(loc.name + 'エリア') })}
@@ -96,7 +101,7 @@ export function renderDetail(s, id) {
     <div>${ill('pin')}<span><small>設置場所</small><b>${esc(loc.name)}</b></span></div>
     <div>${ill('people')}<span><small>人通り</small><b>${TRAFFIC_WORD[loc.traffic]}</b></span></div>
     <div>${ill('star')}<span><small>相性の良い商品</small><b>${esc(loc.likes)}</b></span></div>
-    <div class="upkeep-line">${coin('mini-coin')}<span><small>維持費</small><b>${yen(up.total)}/日</b></span></div>
+    <div class="upkeep-line">${coin('mini-coin')}<span><small>維持費</small><b>${amt(m, up.total)}/日</b></span></div>
     <a class="chg-btn" href="#move-${m.id}">${icon('pin')}設置場所の変更</a>
   </section>
   <section class="wcard">
@@ -105,7 +110,7 @@ export function renderDetail(s, id) {
   </section>
   <section class="wcard">
     <h2 class="wtitle">${ill('bars')}直近の販売</h2>
-    ${log.length ? `<ul class="hist">${log.map((l) => `<li><time>${fmtDateTime(l.at)}</time><span><b>${num(l.units)}本</b></span><b class="ok-t">+${yen(l.sales)}</b></li>`).join('')}</ul>`
+    ${log.length ? `<ul class="hist">${log.map((l) => `<li><time>${fmtDateTime(l.at)}</time><span><b>${num(l.units)}本</b></span><b class="ok-t">${amt(m, l.sales).replace(/^/, '+')}</b></li>`).join('')}</ul>`
       : '<p class="muted small">まだ販売はありません。10分ごとに売上が入ります。</p>'}
   </section>`;
 }

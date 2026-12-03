@@ -15,13 +15,16 @@ import * as warehouse from './views/warehouse.js';
 import * as refillPage from './views/refill.js';
 import * as arrangePage from './views/arrange.js';
 import * as pricePage from './views/price.js';
+import { initPreview } from './preview.js';
+import * as contrib from './views/contrib.js';
 import * as shop from './views/shop.js';
 import * as stats from './views/stats.js';
 import { preloadImages, collectGarbage } from './images.js';
 import { runSimulation } from './sim.js';
-import { factorsAt, dayInfo, visibleEvents } from './events.js';
+import { factorsAt, dayInfo, visibleEvents, resolveEvents, recordSeen } from './events.js';
 import * as eventsPage from './views/events.js';
-import { SIM } from './config.js';
+import { SIM, fmtMoney, regionOf, findRegion, REGIONS, APP_VERSION } from './config.js';
+import { balance, regionOpen, allJapanOpen } from './money.js';
 import { dateKey, yen, num, esc } from './util.js';
 import { coin, ill } from './icons.js';
 import { sceneSVG, timeOfDay, groundColor } from './render/art.js';
@@ -29,7 +32,7 @@ import { closeSheet, openSheet, toast, scrollPos, scrollToY, trackAppHeight } fr
 import { registerSW, systemNotify, setBadge } from './notify.js';
 import { initAudio, se } from './audio.js';
 import { initCoach } from './coach.js';
-import { noticeNewAchievements, noticeSupport, compensationFor, claimCompensation } from './rewards.js';
+import { noticeNewAchievements, noticeSupport, compensationFor, claimCompensation, markLogin } from './rewards.js';
 import { initUpdateCheck } from './update.js';
 
 const TABS = [
@@ -64,8 +67,13 @@ function resolve(hash) {
     // ショップは自販機に、経営・イベントはホームに統合
     case 'shop': return { tab: 'shop', html: shop.renderShop, mount: shop.mountShop };
     case 'buy-machine': return { tab: 'shop', html: shop.renderBuyMachine, mount: shop.mountBuyMachine };
+    case 'contrib': return { tab: 'shop', html: contrib.render, mount: contrib.mount };
+    case 'upgrades': return { tab: 'shop', html: shop.renderUpgrades };
+    case 'areas': return { tab: 'shop', html: shop.renderAreas, mount: shop.mountAreas };
+    case 'abroad': return { tab: 'shop', html: shop.renderAbroad, mount: shop.mountAbroad };
     case 'stats': return { tab: 'home', html: stats.render, mount: (el) => stats.mount(el) };
     case 'events': return { tab: 'home', html: eventsPage.render };
+    case 'event-list': return { tab: 'home', html: eventsPage.renderList };
     case 'more': case 'settings': return { tab: 'home', html: more.renderSettings, mount: more.mountSettings };
     case 'notices': return { tab: 'home', html: more.renderNotices, mount: more.mountNotices };
     default: return { tab: 'home', html: home.render, mount: home.mount };
@@ -84,7 +92,7 @@ function render() {
   const r = resolve(location.hash);
   // 街並みの背景は自販機詳細だけ。他の画面は無地
   const m = location.hash.startsWith('#machine-') && s.machines.find((x) => `#machine-${x.id}` === location.hash);
-  renderBackdrop(m ? m.locationId : null, factorsAt(s).info.weather.id);
+  renderBackdrop(m ? m.locationId : null, factorsAt(s, Date.now(), m ? regionOf(m.locationId).id : 'jp').info.weather.id);
   const same = lastHash === location.hash;
   const y = scrollPos();
   renderHud(s);
@@ -128,10 +136,17 @@ function renderBackdrop(locationId, weather) {
 }
 
 // ヘッダー：左にアプリタイトル、右に所持金（未読のお知らせはホームの「設定」ボタンに件数を出す）
+// 所持金は見ている地域のお金。倉庫・商品開発は日本の円で払うので円を出す
 function renderHud(s) {
+  const h = location.hash || '#home';
+  // 自販機の画面は、その自販機の地域のお金を出す
+  const mm = h.match(/^#(?:machine|upgrade|refill|price|move|arrange)-(.+)$/);
+  const mach = mm && s.machines.find((x) => x.id === mm[1]);
+  const rid = mach ? regionOf(mach.locationId).id : /^#(products|product)/.test(h) ? 'jp' : (s.region || 'jp');
+  const r = findRegion(rid), v = balance(s, rid);
   document.getElementById('hud').innerHTML = `
     <a class="hud-title" href="#home">${ill('machine')}<span>自販機マネジャー</span></a>
-    <div class="hud-right"><div class="hud-money ${s.money < 0 ? 'minus' : ''}">${coin()}<b>${yen(s.money).slice(1)}</b><small>円</small></div>
+    <div class="hud-right"><div class="hud-money ${v < 0 ? 'minus' : ''} ${rid === 'jp' ? '' : 'abroad'}">${rid === 'jp' ? coin() : ill(r.icon, 'hud-flag')}<b>${fmtMoney(rid, v).replace(/^−?\D/, (x) => (x.startsWith('−') ? '−' : ''))}</b><small>${r.unit}</small></div>
     <a class="hud-gear" href="#settings" aria-label="設定">${ill('gear')}</a></div>`;
 }
 
@@ -158,8 +173,11 @@ async function boot() {
   tick({ welcome: true });
   initCoach(subscribe);
   showCompensation();                              // すでに遊んでいた人への補填（一度だけ）
-  subscribe(() => setTimeout(() => { noticeNewAchievements(); noticeSupport(); }, 0));   // 実績（端末通知のみ）・救済のお知らせ
+  showAnnounce();                                  // 大型アップデートのお知らせ（一度だけ）
+  subscribe(() => setTimeout(() => { markLogin(); noticeNewAchievements(); noticeSupport(); }, 0));   // 累計ログインは日付が変わったときも数える   // 実績（端末通知のみ）・救済のお知らせ
+  markLogin();
   noticeNewAchievements();                            // 操作しながら進むチュートリアル
+  initPreview();                                      // 確認用の公開だけに出るメニュー
   setInterval(() => tick(), 60 * 1000);   // 開いている間も1分ごとに販売を進める
 }
 
@@ -197,12 +215,17 @@ function tick({ welcome = false } = {}) {
 // 日付が変わったら、その日の天気とイベントをお知らせに出す
 function announceDay() {
   const s = getState();
+  const open = REGIONS.filter((r) => regionOpen(s, r.id)).map((r) => r.id);
+  if (open.some((rid) => s.events.seenUntil?.[rid] !== s.today.date)) update((st) => recordSeen(st, open));   // イベント一覧
   if (s.events.noticedDate === s.today.date) return;
-  const info = dayInfo(s.events.seed, s.today.date);
-  const evs = visibleEvents(info, s.today.date).map((e) => e.name);
+  const list = REGIONS.filter((r) => regionOpen(s, r.id)).map((r) => {
+    const info = dayInfo(s.events.seed, s.today.date, r.id);
+    const evs = resolveEvents(s, visibleEvents(info, s.today.date)).map((e) => (e.target ? `${e.name}（${e.target}）` : e.name));
+    return `${r.id === 'jp' ? '' : `【${r.name}】`}今日の天気は${info.weather.name}。${evs.length ? `イベント：${evs.join('・')}` : 'イベントはありません'}`;
+  });
   update((st) => {
     st.events.noticedDate = st.today.date;
-    addNotice(st, `今日の天気は${info.weather.name}。${evs.length ? `イベント：${evs.join('・')}` : 'イベントはありません'}`, { type: 'events', target: '#events' });
+    list.forEach((t) => addNotice(st, t, { type: 'events', target: '#events' }));
   });
 }
 
@@ -214,10 +237,45 @@ function showWelcome(r) {
     <h2 class="sheet-title">おかえりなさい</h2>
     <p class="muted">留守にしていた ${span} の売上です</p>
     <div class="wb-nums"><div><small>売上</small><b>+${yen(r.sales)}</b></div><div><small>販売本数</small><b>${num(r.units)}<em>本</em></b></div></div>
+    ${Object.entries(r.abroad || {}).map(([rid, v]) => `<p class="wb-abroad">${ill(findRegion(rid).icon, 'wb-ic')} ${findRegion(rid).name}の売上 <b>${fmtMoney(rid, v, { sign: true })}</b></p>`).join('')}
     ${r.soldOut.length ? `<div class="wb-out"><b>売り切れ</b>${r.soldOut.slice(0, 6).map((x) => `<span>${esc(x)}</span>`).join('')}${r.soldOut.length > 6 ? `<span>ほか${r.soldOut.length - 6}件</span>` : ''}</div>` : ''}
     <button class="btn primary wide" data-close>OK</button></div>`);
   se('welcome');
 }
+
+// 大型アップデートのお知らせ（バージョン2.0.0・一度だけ。チュートリアル中は出さない）
+const ANNOUNCE_ID = 'v2-hawaii';
+function showAnnounce(force = false) {
+  const s = getState();
+  if (!s || document.querySelector('.popup-wrap')) return;
+  if (!force && ((s.tutorial?.step && s.tutorial.step !== 'done') || (s.seenAnnounce || []).includes(ANNOUNCE_ID))) return;
+  const seen = () => update((st) => { st.seenAnnounce = [...(st.seenAnnounce || []), ANNOUNCE_ID]; });
+  const ready = allJapanOpen(s);
+  const wrap = document.createElement('div');
+  wrap.className = 'popup-wrap';
+  wrap.innerHTML = `<div class="popup" role="dialog" aria-modal="true" aria-labelledby="an-title"><button type="button" class="popup-x" aria-label="閉じる">×</button><div class="announce">
+    <div class="an-hero">${sceneSVG('waikiki', 'day', 'sunny').replace('class="scene-bg"', 'class="an-scene"').replace('viewBox="0 0 900 560" preserveAspectRatio="xMidYMax slice"', 'viewBox="0 120 900 360" preserveAspectRatio="xMidYMid slice"')}
+      <span class="an-badge">${ill('hawaii', 'an-ic')}</span></div>
+    <small class="an-ver">バージョン ${APP_VERSION}　大型アップデート</small>
+    <h2 class="an-title" id="an-title">ハワイ登場！</h2>
+    <p class="an-lead">日本を飛び出して、ハワイの街でも自販機経営ができるようになりました。</p>
+    <ul class="an-list">
+      <li>${ill('hawaii', 'an-li')}<span><b>ハワイに進出</b><small>日本の全エリア解放と実績の第1章クリアで、ショップに「ハワイ進出権」が出ます</small></span></li>
+      <li>${coin('an-li')}<span><b>ドルと為替</b><small>ハワイの売上はドル。円とはその日のレートで両替できます</small></span></li>
+      <li>${ill('cup', 'an-li')}<span><b>商品の人気</b><small>新発売ブーム・再ブーム・今週の流行で売れ行きが変わります</small></span></li>
+      <li>${ill('star', 'an-li')}<span><b>実績の第2章と自販機の柄</b><small>章のクリアや地域貢献で、自販機の柄が集まります</small></span></li>
+      <li>${ill('calendar', 'an-li')}<span><b>イベントがもっと多彩に</b><small>種類が増え、商品がSNSでバズることも。1週間先の予定とイベント一覧も見られます</small></span></li>
+    </ul>
+    <button class="btn primary wide" id="an-go">${ready ? 'ショップでハワイを見る' : 'はじめる'}</button></div></div>`;
+  document.body.appendChild(wrap);
+  requestAnimationFrame(() => wrap.classList.add('show'));
+  const close = (go) => { seen(); wrap.classList.remove('show'); setTimeout(() => wrap.remove(), 200); if (go && ready) location.hash = '#shop'; };
+  wrap.querySelector('#an-go').addEventListener('click', () => close(true));
+  wrap.querySelector('.popup-x').addEventListener('click', () => close(false));
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) close(false); });
+  se('welcome');
+}
+
 
 // すでに遊んでいた人への補填（一度だけ）
 function showCompensation() {
@@ -247,7 +305,8 @@ function flashGains(gains) {
     if (!pin || !v) return;
     const g = document.createElement('span');
     g.className = 'gain';
-    g.textContent = `+${yen(v)}`;
+    const m = getState().machines.find((x) => x.id === id);
+    g.textContent = fmtMoney(m ? regionOf(m.locationId).id : 'jp', v, { sign: true });
     pin.appendChild(g);
     setTimeout(() => g.remove(), 2200);
   });
@@ -270,6 +329,14 @@ function trackNav() {
   navStack = i >= 0 ? navStack.slice(0, i + 1) : [...navStack, h];
 }
 trackNav();
+// 地域の切り替え（日本・ハワイ）
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-region]');
+  if (!t || t.dataset.region === getState().region) return;
+  update((st) => { st.region = t.dataset.region; });
+  se('tap');
+});
+
 document.addEventListener('click', (e) => {
   const b = e.target.closest('.back-btn');
   if (!b || navStack.length < 2) return;   // 履歴がなければ各画面の既定の戻り先へ
@@ -277,6 +344,13 @@ document.addEventListener('click', (e) => {
   location.hash = navStack[navStack.length - 2];
 });
 
+// お知らせの「大型アップデート」をタップしたら、ポップアップをもう一度出す（画面はそのまま）
+addEventListener('hashchange', (e) => {
+  if (location.hash !== '#announce') return;
+  e.stopImmediatePropagation();
+  history.replaceState(null, '', lastHash || '#home');
+  showAnnounce(true);
+});
 addEventListener('hashchange', () => { if (lastHash) scrollMemo[lastHash] = scrollPos(); trackNav(); closeSheet(); render(); });
 
 // アプリに戻ってきたときに日付の切り替えを反映（STEP4 でここに放置分の販売処理を追加）

@@ -1,21 +1,59 @@
 // =============================================================
 // 報酬：実績の達成チェックと受け取り、所持金ピンチのときの経営支援金
 // =============================================================
-import { ACHIEVEMENTS, SUPPORT, SHOP, findLocation, upgradeCost, UPGRADES } from './config.js';
+import { ACHIEVEMENTS, CHAPTERS, SUPPORT, SHOP, findLocation, upgradeCost, UPGRADES } from './config.js';
 import { getState, update, addNotice } from './state.js';
 
 const box = (s) => s.achievements || { claimed: [], notified: [] };
 
-/** 実績ごとの状態：done（達成）/ claimed（受取済）/ value（進み具合） */
-export function achievementList(s = getState()) {
+/** 全章の実績の状態：done（達成）/ claimed（受取済）/ value（進み具合）/ locked（章がまだ始まっていない） */
+export function allAchievements(s = getState()) {
   const a = box(s);
-  return ACHIEVEMENTS.map((x) => {
+  const list = ACHIEVEMENTS.map((x) => {
     const value = Math.max(0, x.value(s) || 0);
     return { ...x, value: Math.min(value, x.goal), done: value >= x.goal, claimed: a.claimed.includes(x.id) };
   });
+  // 前の章をすべて達成していれば、その章は始まっている
+  let open = true;
+  for (const c of CHAPTERS) {
+    const inCh = list.filter((x) => x.chapter === c.no);
+    inCh.forEach((x) => { x.locked = !open; if (x.locked) x.done = false; });
+    open = open && inCh.every((x) => x.done);
+  }
+  return list;
+}
+/** 始まっている章の実績だけ */
+export const achievementList = (s = getState()) => allAchievements(s).filter((x) => !x.locked);
+/** 章ごとのまとめ。current：いま進めている章 */
+export function chapterList(s = getState()) {
+  const all = allAchievements(s);
+  const chs = CHAPTERS.map((c) => {
+    const items = all.filter((x) => x.chapter === c.no);
+    const done = items.filter((x) => x.done).length;
+    return { ...c, items, locked: items.every((x) => x.locked), done, total: items.length,
+      cleared: done === items.length, rewardClaimed: (s.achievements?.chapterClaimed || []).includes(c.no) };
+  });
+  const current = chs.filter((c) => !c.locked).pop() || chs[0];
+  return { chapters: chs, current };
 }
 
-export const claimableCount = (s = getState()) => achievementList(s).filter((x) => x.done && !x.claimed).length;
+export const claimableCount = (s = getState()) => achievementList(s).filter((x) => x.done && !x.claimed).length
+  + chapterList(s).chapters.filter((c) => c.cleared && !c.rewardClaimed).length;
+
+/** 章のクリア報酬（限定カラー）を受け取る */
+export function claimChapter(no) {
+  const c = chapterList().chapters.find((x) => x.no === no);
+  if (!c || !c.cleared || c.rewardClaimed) return null;
+  update((s) => { s.achievements = box(s); (s.achievements.chapterClaimed ||= []).push(no); });
+  return c.reward;
+}
+
+/** 実績用：その日はじめて開いたら累計ログイン日数を数える */
+export function markLogin() {
+  const s = getState();
+  if (!s || s.stats.login?.last === s.today?.date) return;
+  update((st) => { const l = st.stats.login ||= { last: null, days: 0 }; l.last = st.today.date; l.days += 1; });
+}
 
 /** 報酬を受け取る。受け取った金額を返す */
 export function claimAchievement(id) {
@@ -36,9 +74,16 @@ export function noticeNewAchievements() {
   if (!s || s.tutorial?.step && s.tutorial.step !== 'done') return;   // チュートリアル中は出さない
   const a = box(s);
   const fresh = achievementList(s).filter((x) => x.done && !x.claimed && !a.notified.includes(x.id));
-  if (!fresh.length) return;
+  const chs = chapterList(s).chapters;
+  const newCh = chs.filter((c) => c.no > 1 && !c.locked && !(a.chapters || []).includes(c.no));
+  const cleared = chs.filter((c) => c.cleared && !c.rewardClaimed && !(a.clearNotified || []).includes(c.no));
+  if (!fresh.length && !newCh.length && !cleared.length) return;
   update((st) => {
     st.achievements = box(st);
+    st.achievements.chapters ||= [];
+    st.achievements.clearNotified ||= [];
+    cleared.forEach((c) => { st.achievements.clearNotified.push(c.no); addNotice(st, `第${c.no}章クリア！ 限定の柄「${c.reward.name}」を受け取れます`, { type: 'sales', target: '#stats' }); });
+    newCh.forEach((c) => { st.achievements.chapters.push(c.no); addNotice(st, `実績の第${c.no}章「${c.title}」が始まりました！`, { type: 'sales', target: '#stats' }); });
     fresh.forEach((x) => {
       st.achievements.notified.push(x.id);
       addNotice(st, `実績「${x.name}」を達成！ 経営ページで報酬 ¥${x.reward.toLocaleString('ja-JP')} を受け取れます`, { type: 'sales', target: '#stats' });

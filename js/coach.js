@@ -80,6 +80,33 @@ function guide(s) {
   }
 }
 
+// ---------- 案内ツアー（説明だけ。「次へ」で進む）：海外進出したときなど ----------
+//  state.tour = { id, i }。各ステップは画面（route）と光らせる場所（target）と説明（text）
+const TOURS = {
+  hawaii: {
+    title: 'ハワイの遊び方',
+    steps: [
+      { route: '#shop', target: '.hud-money', text: 'ようこそハワイへ！ ハワイを見ているあいだ、ここの所持金は<b>ドル</b>になります。' },
+      { route: '#shop', target: '.fx-card', text: 'ハワイでの買い物はドルで払い、売上もドルで貯まります。最初は<b>円をドルに両替</b>して始めましょう。両替はここの「円 → ドル」でできます（手数料2%）。' },
+      { route: '#shop', target: '.fx-spark', text: '1ドルが何円になるか（<b>レート</b>）は毎日変わります。点線が基準です。基準より下（<b>円高</b>）の日はドルを買うとお得、上（<b>円安</b>）の日はドルを円に戻すとお得です。' },
+      { route: '#shop', target: '.shop-hero', text: '自販機の購入・強化・エリア解放も、ハワイではドルで払います。最初は<b>ワイキキビーチ</b>だけ使えます。' },
+      { route: '#warehouse', target: '.region-chip', text: '倉庫の右上のボタンで<b>ハワイ</b>に切り替えると、ハワイの倉庫に<b>ドル</b>で仕入れられます。値段はその日のレートで決まり、<b>円安の日ほど安く</b>買えます。送料はまとめて買うほどお得です。' },
+      { route: '#home', target: '.region-rail', text: '日本とハワイの切り替えはここです。ホーム・自販機・ショップが、選んだ国のものに変わります。さあ、ハワイでも自販機経営をはじめましょう！' },
+    ],
+  },
+};
+/** 案内ツアーを始める */
+export function startTour(id) { update((s) => { s.tour = { id, i: 0 }; }); }
+const endTour = () => update((s) => { delete s.tour; });
+function tourStep(s) {
+  const t = s.tour && TOURS[s.tour.id];
+  if (!t) return null;
+  const st = t.steps[s.tour.i];
+  if (!st) return null;
+  if (hash() !== st.route) { location.hash = st.route; return null; }
+  return { tour: t, step: st, i: s.tour.i, n: t.steps.length };
+}
+
 // ---------- 状態を見て次のステップへ ----------
 function setStep(step, { go } = {}) {
   update((s) => { s.tutorial = { ...(s.tutorial || {}), step }; });
@@ -172,7 +199,8 @@ function drawDim() {
 function allowed(t) {
   if (!dim) return true;
   if (!(t instanceof Element)) return false;
-  if (bar?.contains(t) || t.closest('.update-bar')) return true;
+  if (bar?.contains(t) || t.closest('.update-bar, .pv-menu')) return true;   // 確認用メニューはいつでも押せる
+  if (dim.classList.contains('tour')) return false;                            // 案内ツアー中は案内カードだけ
   return holes.some((h) => h.contains(t));
 }
 function nudge() {
@@ -207,6 +235,7 @@ function paint() {
   if (!s) return;
   if (inTutorial(s) && advance(s)) return;   // 進んだら update → 再描画で呼ばれ直す
   document.querySelectorAll('.coach-target').forEach((el) => el.classList.remove('coach-target'));
+  if (!inTutorial(s) && s.tour) { paintTour(s); return; }
   const g = inTutorial(s) ? guide(s) : null;
   if (!g) { clearCoach(); return; }
   document.body.classList.add('coaching');
@@ -251,6 +280,48 @@ function paint() {
         const want = cb.bottom + (innerHeight - cb.bottom) / 2 - rb.height / 2;
         scrollByY(rb.top - want);
       }
+    }
+  }
+}
+
+/** 案内ツアーの表示（光らせる場所は見せるだけで、押せるのは案内カードだけ） */
+function paintTour(s) {
+  const ts = tourStep(s);
+  if (!ts) { if (!(s.tour && TOURS[s.tour.id]?.steps[s.tour.i])) { endTour(); } clearCoach(); return; }
+  document.body.classList.add('coaching');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.className = 'coach';
+    bar.setAttribute('role', 'status');
+    document.body.appendChild(bar);
+  }
+  bar._act = null;
+  const last = ts.i === ts.n - 1;
+  bar.innerHTML = `<div class="coach-head"><span class="coach-no">${ts.i + 1}/${ts.n}</span><b>${ts.tour.title}</b>
+      <button type="button" class="coach-skip" data-tour="end">スキップ</button></div>
+    <p class="coach-text">${ts.step.text}</p>
+    <div class="coach-btns">${ts.i ? '<button type="button" class="btn" data-tour="prev">戻る</button>' : ''}
+      <button type="button" class="btn primary" data-tour="${last ? 'end' : 'next'}">${last ? 'はじめる' : '次へ'}</button></div>`;
+  bar.onclick = (e) => {
+    const b = e.target.closest('[data-tour]');
+    if (!b) return;
+    se('tap');
+    if (b.dataset.tour === 'end') { endTour(); clearCoach(); if (last) toast('ハワイの自販機経営をはじめましょう！'); return; }
+    update((st) => { st.tour.i += b.dataset.tour === 'next' ? 1 : -1; });
+  };
+  const target = document.querySelector(ts.step.target);
+  holes = target ? [target] : [];
+  ensureDim(); drawDim(); startLoop();
+  dim.classList.add('tour');        // ツアー中は光らせた場所も押せない（説明だけ）
+  placeBar(target);
+  if (target) {
+    target.classList.add('coach-target');
+    const key = `tour|${ts.i}|${hash()}`;
+    if (key !== scrolledKey) {
+      scrolledKey = key;
+      const rb = target.getBoundingClientRect(), cb = bar.getBoundingClientRect();
+      if (rb.top < cb.bottom + 10 || rb.bottom > innerHeight - 90) scrollByY(rb.top - (cb.bottom + (innerHeight - cb.bottom) / 2 - rb.height / 2));
+      placeBar(target);
     }
   }
 }

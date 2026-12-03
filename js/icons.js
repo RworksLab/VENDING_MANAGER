@@ -69,6 +69,17 @@ const ILL = {
   calendar: `<rect x="4" y="6" width="24" height="22" rx="3" fill="${O}"/><rect x="7" y="13" width="18" height="12" rx="1.5" fill="#fff"/>${[0, 1, 2].map((r) => [0, 1, 2, 3].map((c) => `<rect x="${8.5 + c * 4.3}" y="${14.5 + r * 3.6}" width="2.6" height="2.3" fill="${O}"/>`).join('')).join('')}<rect x="9" y="3" width="3" height="6" rx="1.5" fill="${O}"/><rect x="20" y="3" width="3" height="6" rx="1.5" fill="${O}"/>`,
 };
 export const ill = (name, cls = '') => `<svg class="ill ${cls}" viewBox="0 0 32 32" aria-hidden="true">${ILL[name] || ''}</svg>`;
+// 地域のアイコン（日本：富士山と日の出、ハワイ：ヤシの木と海）
+ILL.jp = `<circle cx="16" cy="16" r="13" fill="#dff1ff" stroke="#2b3a67" stroke-width="1.8"/>
+  <circle cx="22" cy="10.5" r="3.6" fill="#f2584a"/>
+  <path d="M4.6 22.5 12.5 12l2 1.6L16 12l2.6 1.8L27.4 22.5A13 13 0 0 1 4.6 22.5z" fill="#5d7fc4" stroke="#2b3a67" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M12.5 12l2 1.6L16 12l2.6 1.8-1.2 2.2-1.4-1.2-1.6 1.6-1.7-1.6-1.7 1.2z" fill="#fff" stroke="#2b3a67" stroke-width="1.2" stroke-linejoin="round"/>`;
+ILL.hawaii = `<circle cx="16" cy="16" r="13" fill="#fff2c9" stroke="#2b3a67" stroke-width="1.8"/>
+  <circle cx="21.5" cy="10" r="3.4" fill="#ffb347"/>
+  <path d="M3.4 19.5h25.2A13 13 0 0 1 3.4 19.5z" fill="#3fb6e0" stroke="#2b3a67" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M7 23.5q2-1.4 4 0t4 0M17 24.5q2-1.4 4 0" stroke="#fff" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+  <path d="M12.2 19.5q-.4-6 1.4-10.5" stroke="#9a6b45" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  <path d="M13.6 9c-2.5-1.8-5.5-1.2-7 .6 2.6-.4 4.6 0 7-.6zM13.6 9c1.4-2.6 4.6-3.2 6.6-1.8-2.6.2-4.4.8-6.6 1.8zM13.6 9c-1.2-2.6-.4-4.8 1-6-.4 2.4-.4 3.8-1 6zM13.6 9c2.4.2 4.8 1.8 5.4 4-1.8-1.6-3.4-2.6-5.4-4zM13.6 9c-2.2.6-4 2.6-4.2 4.8 1.4-1.8 2.6-3.2 4.2-4.8z" fill="#3fa55a" stroke="#2b3a67" stroke-width="1" stroke-linejoin="round"/>`;
 ILL.map = `<path d="M3 7l8-3 10 3 8-3v21l-8 3-10-3-8 3z" fill="#bfe3a8" stroke="#2b3a67" stroke-width="1.8" stroke-linejoin="round"/><path d="M11 4v21M21 7v21" stroke="#2b3a67" stroke-width="1.8"/><path d="M15 10c0 3 3 6 3 6s3-3 3-6a3 3 0 0 0-6 0z" fill="#f2584a"/>`;
 ILL.bottle = `<path d="M13 3h6v4l3 4v16a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V11l3-4z" fill="#6db0ff" stroke="#2b3a67" stroke-width="1.8" stroke-linejoin="round"/><rect x="10" y="14" width="12" height="8" fill="#fff"/><rect x="12.5" y="1.5" width="7" height="3.5" rx="1" fill="#2b3a67"/>`;
 ILL.power = `<circle cx="16" cy="16" r="12" fill="#4cc96a"/><path d="M16 9v7M11.5 11.5a6.4 6.4 0 1 0 9 0" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;

@@ -106,6 +106,8 @@ export function createInitialState(now = Date.now()) {
     warehouse: {},               // { [productId]: { qty, snap } }（STEP3）
     machines: [],
     unlockedLocations: ['residential'],
+    region: 'jp',                // いま見ている地域（日本・ハワイ）
+    regions: {},                 // 海外の地域ごとの状態（money.js）
     imageIds: [],                // 保存済みラベル画像の ID（images.js）
     purchaseHistory: [],         // STEP3
     salesLog: [],                // STEP4
@@ -136,6 +138,8 @@ const MIGRATIONS = {
   // v4 → v5：操作しながら進むチュートリアル。すでに遊んでいるデータは完了扱い
   4: (s) => { s.tutorial = { step: 'done' }; delete s.tutorialDone; s.machines.forEach((m) => { m.open ??= true; }); return s; },
   // v5 → v6：お知らせ一覧はアップデートと救済だけに。それ以外は alerts へ
+  // v6 → v7：地域（海外進出）
+  6: (s) => { s.region = 'jp'; s.regions ||= {}; return s; },
   5: (s) => { s.alerts = (s.notices || []).filter((n) => !NOTICE_TYPES.includes(n.type)); s.notices = (s.notices || []).filter((n) => NOTICE_TYPES.includes(n.type)); return s; },
 };
 

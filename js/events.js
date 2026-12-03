@@ -3,9 +3,7 @@
 // 日付とセーブごとの seed から決まるので、同じ日は何度開いても同じ内容になり、
 // 先の予定もカレンダーに出せる（予告の日数は各イベントの announce）。
 // =============================================================
-import {
-  WEATHER, WEATHER_BY_MONTH, ANNUAL_EVENTS, RANDOM_EVENTS, EVENT_CHANCE, GENRES, LOCATIONS, findLocation, findGenre,
-} from './config.js';
+import { EVENT_TABLES, GENRES, findLocation, findGenre, findRegion, regionOf } from './config.js';
 import { dateKey } from './util.js';
 
 // ---------- 再現できる乱数 ----------
@@ -28,43 +26,47 @@ const mmdd = (key) => key.slice(5);
 const inRange = (md, from, to) => (from <= to ? md >= from && md <= to : md >= from || md <= to);
 export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
 
-// ---------- 1日分を作る ----------
-function weatherOf(seed, key) {
-  const r = rng(`${seed}|w|${key}`);
-  const id = pickWeighted(r, Object.entries(WEATHER_BY_MONTH[toDate(key).getMonth()]));
-  return { id, ...WEATHER[id] };
+// ---------- 1日分を作る（地域ごと。rid：'jp' | 'hi'） ----------
+const T = (rid) => EVENT_TABLES[rid] || EVENT_TABLES.jp;
+const sd = (seed, rid) => (rid === 'jp' ? `${seed}` : `${seed}|${rid}`);   // 日本は今までと同じ乱数
+function weatherOf(seed, key, rid) {
+  const r = rng(`${sd(seed, rid)}|w|${key}`);
+  const id = pickWeighted(r, Object.entries(T(rid).byMonth[toDate(key).getMonth()]));
+  return { id, ...T(rid).weather[id] };
 }
 
 // その日に始まるランダムイベント
-function startsOn(seed, key) {
-  const r = rng(`${seed}|e|${key}`);
+function startsOn(seed, key, rid) {
+  const r = rng(`${sd(seed, rid)}|e|${key}`);
   const out = [];
-  const pool = RANDOM_EVENTS.map((e) => [e.id, e.weight]);
-  if (r() < EVENT_CHANCE.first) out.push(pickWeighted(r, pool));
-  if (r() < EVENT_CHANCE.second) {
+  const RANDOM = T(rid).random, LOCS = findRegion(rid).locations;
+  const pool = RANDOM.map((e) => [e.id, e.weight]);
+  if (r() < T(rid).chance.first) out.push(pickWeighted(r, pool));
+  if (r() < T(rid).chance.second) {
     const id = pickWeighted(r, pool.filter(([k]) => !out.includes(k)));
     out.push(id);
   }
   return out.map((id) => {
-    const def = RANDOM_EVENTS.find((e) => e.id === id);
+    const def = RANDOM.find((e) => e.id === id);
     const fx = JSON.parse(JSON.stringify(def.effects));
     let target = '';
     if (fx.pick === 'genre') { const g = GENRES[Math.floor(r() * GENRES.length)]; fx.genre = { [g.id]: fx.value }; target = g.name; }
-    if (fx.pick === 'location') { const l = LOCATIONS[Math.floor(r() * LOCATIONS.length)]; fx.sales = { [l.id]: fx.value }; target = l.name; }
+    if (fx.pick === 'location') { const l = LOCS[Math.floor(r() * LOCS.length)]; fx.sales = { [l.id]: fx.value }; target = l.name; }
+    if (fx.pick === 'product') { fx.drink = fx.value; fx.drinkR = r(); }   // どの商品かは、その時の商品一覧から決める（resolveEvents）
     delete fx.pick; delete fx.value;
     return { ...def, effects: fx, target, start: key, end: addDays(key, def.days - 1) };
   });
 }
 
-const MAX_DAYS = Math.max(...RANDOM_EVENTS.map((e) => e.days));
+const MAX_DAYS = Math.max(...Object.values(EVENT_TABLES).flatMap((t) => t.random.map((e) => e.days)));
 const cache = new Map();
 
 /** その日の天候とイベント（予告の有無に関係なくすべて） */
-export function dayInfo(seed, key) {
-  const ck = `${seed}|${key}`;
+export function dayInfo(seed, key, rid = 'jp') {
+  const ck = `${seed}|${rid}|${key}`;
   if (cache.has(ck)) return cache.get(ck);
   const md = mmdd(key);
-  const annual = ANNUAL_EVENTS.filter((e) => inRange(md, e.from, e.to)).map((e) => {
+  const annual = T(rid).annual.filter((e) => inRange(md, e.from, e.to)).map((e) => {
     // 期間の初日を求める（予告の判定用）
     let start = key;
     for (let i = 1; i < 40 && inRange(mmdd(addDays(key, -i)), e.from, e.to); i++) start = addDays(key, -i);
@@ -74,31 +76,59 @@ export function dayInfo(seed, key) {
   });
   const random = [];
   for (let k = 0; k < MAX_DAYS; k++) {
-    for (const ev of startsOn(seed, addDays(key, -k))) if (ev.days > k) random.push(ev);
+    for (const ev of startsOn(seed, addDays(key, -k), rid)) if (ev.days > k) random.push(ev);
   }
-  const info = { date: key, weather: weatherOf(seed, key), events: [...annual, ...random] };
+  const info = { date: key, rid, weather: weatherOf(seed, key, rid), events: [...annual, ...random] };
   cache.set(ck, info);
   if (cache.size > 200) cache.delete(cache.keys().next().value);
   return info;
 }
 
 /** today から見て予告済み（または開催中）のイベントだけ */
+export const ANNOUNCE_DAYS = 7;   // イベントは1週間前から予定に出す
 export function visibleEvents(info, today) {
-  return info.events.filter((e) => e.start <= today || daysBetween(today, e.start) <= e.announce);
+  return info.events.filter((e) => e.start <= today || daysBetween(today, e.start) <= ANNOUNCE_DAYS);
 }
 
 // ---------- 効果をまとめる ----------
 const mul = (maps, key) => maps.reduce((a, m) => a * (m?.all ?? 1) * (key ? m?.[key] ?? 1 : 1), 1);
 
+/** 「SNSでバズり」の対象の商品。イベントが始まった日までに作られた商品から選ぶ（あとで商品を増やしても変わらない） */
+export function drinkOf(s, e) {
+  const until = toDate(e.start).getTime() + 12 * 3600000;   // 開始日の終わりまで
+  const list = (s.products || []).filter((p) => (p.createdAt || 0) < until).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1));
+  return list.length ? list[Math.floor(e.effects.drinkR * list.length)] : null;
+}
+/** 表示用：商品が対象のイベントに、対象の商品名を入れる */
+export function resolveEvents(s, list) {
+  return list.map((e) => {
+    if (!e.effects.drink) return e;
+    const p = drinkOf(s, e);
+    return { ...e, target: p ? p.name : '', effects: { ...e.effects, drinkName: p ? p.name : '' } };
+  });
+}
+
+/** その商品が今バズっている地域（なければ空） */
+export function buzzRegions(s, p, at = Date.now()) {
+  return Object.keys(EVENT_TABLES).filter((rid) => (rid === 'jp' || s.regions?.[rid]?.open) && factorsAt(s, at, rid).buzz(p.id));
+}
+
 /** その時刻に効く倍率をまとめた関数群 */
-export function factorsAt(s, at = Date.now()) {
-  const info = dayInfo(s.events?.seed ?? 0, dateKey(at));
+export function factorsAt(s, at = Date.now(), rid = 'jp') {
+  const info = dayInfo(s.events?.seed ?? 0, dateKey(at), rid);
   const all = [info.weather.effects, ...info.events.map((e) => e.effects)];
   const pick = (k) => all.map((e) => e[k]).filter(Boolean);
   const num = (k) => all.reduce((a, e) => a * (e[k] ?? 1), 1);
   const plain = (maps, key) => maps.reduce((a, m) => a * (m[key] ?? 1), 1);
+  // 特定の商品が話題（SNSでバズり）：その商品の人気が新発売のように100になる
+  const drinks = new Set();
+  for (const e of info.events) {
+    const p = e.effects.drink && drinkOf(s, e);
+    if (p) drinks.add(p.id);
+  }
   return {
     info,
+    buzz: (pid) => drinks.has(pid),   // SNSでバズり中（この地域で人気が100になる）
     traffic: (loc) => mul(pick('traffic'), loc),
     evening: (loc) => mul(pick('evening'), loc),
     sales: (loc) => plain(pick('sales'), loc),
@@ -111,7 +141,7 @@ export function factorsAt(s, at = Date.now()) {
 }
 
 /** 仕入れ単価の倍率（仕入れ応援セール） */
-export const costRate = (s, at = Date.now()) => factorsAt(s, at).cost;
+export const costRate = (s, at = Date.now()) => factorsAt(s, at, 'jp').cost;   // 仕入れは日本の倉庫
 export const salePrice = (s, unitCost, at = Date.now()) => Math.round(unitCost * costRate(s, at));
 
 // ---------- 表示用 ----------
@@ -126,6 +156,7 @@ export function describe(fx) {
   Object.entries(fx.genre || {}).forEach(([k, v]) => out.push({ up: v > 1, text: `${findGenre(k).name}の需要 ${x(v)}` }));
   Object.entries(fx.temp || {}).forEach(([k, v]) => out.push({ up: v > 1, text: `${k === 'hot' ? 'HOT' : 'COLD'}の需要 ${x(v)}` }));
   Object.entries(fx.sales || {}).forEach(([k, v]) => out.push({ up: v > 1, text: `${locName(k)}の売上 ${x(v)}` }));
+  if (fx.drink && fx.drinkName) out.push({ up: true, text: `${fx.drinkName}の人気が100に` });
   if (fx.ecash) out.push({ up: true, text: `電子マネー対応機の売れ行き ${x(fx.ecash)}` });
   if (fx.elec) out.push({ up: true, text: `電気代 ${Math.round((1 - fx.elec) * 100)}%オフ` });
   if (fx.cost) out.push({ up: true, text: `仕入れ単価 ${Math.round((1 - fx.cost) * 100)}%オフ` });
@@ -134,11 +165,40 @@ export function describe(fx) {
 
 /** その場所に効く今日の要素（自販機詳細の表示用） */
 export function effectsForLocation(s, locId, at = Date.now()) {
-  const f = factorsAt(s, at);
+  const f = factorsAt(s, at, regionOf(locId).id);
   const today = dateKey(at);
-  const evs = visibleEvents(f.info, today).filter((e) => {
+  const evs = resolveEvents(s, visibleEvents(f.info, today)).filter((e) => {
     const fx = e.effects;
-    return fx.traffic?.[locId] || fx.traffic?.all || fx.evening?.[locId] || fx.evening?.all || fx.sales?.[locId] || fx.genre || fx.temp || fx.ecash || fx.elec || fx.cost;
+    return fx.drinkName || fx.traffic?.[locId] || fx.traffic?.all || fx.evening?.[locId] || fx.evening?.all || fx.sales?.[locId] || fx.genre || fx.temp || fx.ecash || fx.elec || fx.cost;
   });
   return { weather: f.info.weather, events: evs, traffic: f.traffic(locId) * f.sales(locId) };
+}
+
+// ---------- イベント一覧（図鑑） ----------
+/**
+ * 起きたイベントを記録する（update の中で呼ぶ）。前回記録した日の翌日から今日まで、開いている地域ごとにさかのぼる。
+ * st.events.seen = { jp: { イベントID: 初めて起きた日 }, hi: {...} }
+ */
+export function recordSeen(st, open) {
+  const today = st.today.date || dateKey();
+  const seen = (st.events.seen ||= {}), until = (st.events.seenUntil ||= {});
+  for (const rid of open) {
+    const box = (seen[rid] ||= {});
+    const startAt = rid === 'jp' ? st.clock?.createdAt : st.regions?.[rid]?.openedAt;
+    let key = until[rid] ? addDays(until[rid], 1) : dateKey(startAt || Date.now());
+    if (daysBetween(key, today) > 400) key = addDays(today, -400);
+    for (; key <= today; key = addDays(key, 1)) {
+      for (const e of dayInfo(st.events.seed ?? 0, key, rid).events) if (!box[e.id]) box[e.id] = key;
+    }
+    until[rid] = today;
+  }
+}
+
+/** 一覧用の効果の文（場所・ジャンル・商品が毎回変わるものは「どこか1つ」と書く） */
+export function catalogEffects(def) {
+  const fx = def.effects;
+  if (fx.pick === 'location') return [{ up: fx.value > 1, text: `どこか1つのエリアの売上 ${x(fx.value)}` }];
+  if (fx.pick === 'genre') return [{ up: fx.value > 1, text: `どれか1つのジャンルの需要 ${x(fx.value)}` }];
+  if (fx.pick === 'product') return [{ up: true, text: 'どれか1つの商品の人気が100に' }];
+  return describe(fx);
 }

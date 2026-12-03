@@ -2,7 +2,8 @@
 // 街マップ（ホーム）：6つの設置エリアと、配置中の自販機の稼働状況
 // 地図は SVG、自販機のピンは HTML（タップ・アニメーション用）で重ねる
 // =============================================================
-import { LOCATIONS } from '../config.js';
+import { regionOf, findRegion, fmtMoney, machinesIn } from '../config.js';
+import { unlockedIn } from '../money.js';
 import { machineSummary } from '../state.js';
 import { isDown } from '../sim.js';
 import { OUTLINE as O } from './art.js';
@@ -19,6 +20,13 @@ const AREA = {
   residential: { r: [8, 182, 120, 140],  pin: [68, 262] },
   station:     { r: [140, 182, 120, 140], pin: [200, 266] },
   school:      { r: [272, 182, 120, 140], pin: [332, 248] },
+  // ハワイ
+  northshore:  { r: [8, 8, 120, 140],    pin: [68, 84] },
+  diamondhead: { r: [140, 8, 120, 140],  pin: [200, 100] },
+  airport:     { r: [272, 8, 120, 140],  pin: [332, 92] },
+  waikiki:     { r: [8, 182, 120, 140],  pin: [68, 236] },
+  alamoana:    { r: [140, 182, 120, 140], pin: [200, 270] },
+  downtown:    { r: [272, 182, 120, 140], pin: [332, 262] },
 };
 
 // ---------- 区画ごとのイラスト（真上から見た街） ----------
@@ -57,9 +65,49 @@ function areaArt(id, [x, y, w, h]) {
       <rect x="${x + 40}" y="${y + 82}" width="70" height="46" rx="23" fill="#d99a63" stroke="${O}" stroke-width="1.4"/>
       <rect x="${x + 50}" y="${y + 92}" width="50" height="26" rx="13" fill="#9fd67f"/>
       ${tree(x + 98, y + 22, 8)}${tree(x + 98, y + 54, 8)}`;
+    // ---------- ハワイ ----------
+    case 'waikiki': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#f6e3b4"/>
+      <path d="M${x} ${y + 92}C${x + 30} ${y + 84} ${x + 70} ${y + 100} ${x + w} ${y + 88}V${y + h}H${x}z" fill="#5cc3e8"/>
+      <path d="M${x} ${y + 100}C${x + 30} ${y + 92} ${x + 70} ${y + 108} ${x + w} ${y + 96}" stroke="#fff" stroke-width="2.4" fill="none" opacity=".8"/>
+      <path d="M${x + 10} ${y + 118}q10 -6 20 0t20 0M${x + 60} ${y + 126}q10 -6 20 0t20 0" stroke="#fff" stroke-width="2" fill="none" opacity=".6"/>
+      ${umbrella(x + 30, y + 66, '#f2665a')}${umbrella(x + 74, y + 60, '#ffd04a')}${umbrella(x + 102, y + 72, '#5aa8f2')}
+      ${palm(x + 18, y + 22)}${palm(x + 58, y + 18, 13)}${palm(x + 100, y + 26)}`;
+    case 'alamoana': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#e7ecf1"/>
+      <rect x="${x + 14}" y="${y + 14}" width="92" height="54" rx="10" fill="#f6d9c4" stroke="${O}" stroke-width="1.4"/>
+      <rect x="${x + 22}" y="${y + 22}" width="76" height="12" rx="4" fill="#fff" opacity=".7"/><rect x="${x + 50}" y="${y + 40}" width="20" height="28" fill="#9fd0ef"/>
+      ${Array.from({ length: 7 }, (_, i) => `<path d="M${x + 14 + i * 14} ${y + 86}v24" stroke="#fff" stroke-width="2"/>`).join('')}
+      <rect x="${x + 12}" y="${y + 84}" width="96" height="28" rx="3" fill="none" stroke="#b9c3d0" stroke-width="1.4"/>
+      ${palm(x + 16, y + 126, 9)}${palm(x + 58, y + 128, 9)}${palm(x + 102, y + 126, 9)}`;
+    case 'downtown': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#dfe6ee"/>
+      ${tower(x + 10, y + 12, 30, 48, '#7fb2e8')}${tower(x + 50, y + 8, 26, 58, '#5d97da')}${tower(x + 86, y + 14, 24, 44, '#a8c6e8')}
+      ${tower(x + 14, y + 82, 28, 34, '#f2c9a0')}${tower(x + 78, y + 84, 30, 38, '#7fb2e8')}${palm(x + 60, y + 104, 10)}`;
+    case 'diamondhead': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#cfe9b2"/>
+      <ellipse cx="${x + 60}" cy="${y + 64}" rx="48" ry="40" fill="#c49a6c" stroke="${O}" stroke-width="1.4"/>
+      <ellipse cx="${x + 60}" cy="${y + 66}" rx="32" ry="25" fill="#a9d68a"/>
+      <path d="M${x + 60} ${y + 140}C${x + 50} ${y + 116} ${x + 80} ${y + 110} ${x + 70} ${y + 90}" stroke="#f2e2b8" stroke-width="4" fill="none" stroke-dasharray="5 4"/>
+      ${palm(x + 14, y + 124, 9)}${palm(x + 108, y + 126, 9)}`;
+    case 'northshore': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#3aa6d8"/>
+      ${[20, 44, 68].map((dy) => `<path d="M${x} ${y + dy}q15 -10 30 0t30 0t30 0t30 0" stroke="#fff" stroke-width="3" fill="none" opacity=".85"/>`).join('')}
+      <path d="M${x} ${y + 92}C${x + 40} ${y + 86} ${x + 80} ${y + 98} ${x + w} ${y + 90}V${y + h}H${x}z" fill="#f6e3b4"/>
+      <rect x="${x + 26}" y="${y + 100}" width="8" height="26" rx="4" fill="#f2665a" stroke="${O}" stroke-width="1.2" transform="rotate(-20 ${x + 30} ${y + 113})"/>
+      <rect x="${x + 44}" y="${y + 102}" width="8" height="26" rx="4" fill="#ffd04a" stroke="${O}" stroke-width="1.2" transform="rotate(10 ${x + 48} ${y + 115})"/>
+      ${palm(x + 92, y + 120, 11)}`;
+    case 'airport': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#d8e4cf"/>
+      <rect x="${x}" y="${y + 52}" width="${w}" height="30" fill="#8a93a6"/>
+      <path d="M${x + 4} ${y + 67}h${w - 8}" stroke="#fff" stroke-width="2.4" stroke-dasharray="10 8"/>
+      <rect x="${x + 14}" y="${y + 98}" width="92" height="30" rx="6" fill="#e9eef5" stroke="${O}" stroke-width="1.4"/><rect x="${x + 20}" y="${y + 104}" width="80" height="8" rx="3" fill="#9fd0ef"/>
+      <g transform="translate(${x + 62} ${y + 28}) rotate(90)" fill="#fff" stroke="${O}" stroke-width="1.3"><path d="M-3 -18h6v36h-6zM-18 -2h36v6h-36zM-8 13h16v4h-16z"/></g>`;
     default: return '';
   }
 }
+
+// ハワイの部品（真上から）
+function palm(cx, cy, r = 11) {
+  const leaves = Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI * 2; return `<ellipse cx="${cx + Math.cos(a) * r * 0.55}" cy="${cy + Math.sin(a) * r * 0.55}" rx="${r * 0.6}" ry="${r * 0.22}" transform="rotate(${(a * 180) / Math.PI} ${cx + Math.cos(a) * r * 0.55} ${cy + Math.sin(a) * r * 0.55})" fill="#4fb35a"/>`; }).join('');
+  return `<circle cx="${cx + 2}" cy="${cy + 2}" r="${r}" fill="#000" opacity=".12"/>${leaves}<circle cx="${cx}" cy="${cy}" r="${r * 0.2}" fill="#8a5a3c"/>`;
+}
+const umbrella = (cx, cy, c) => `<circle cx="${cx + 2}" cy="${cy + 2}" r="10" fill="#000" opacity=".12"/><circle cx="${cx}" cy="${cy}" r="10" fill="${c}" stroke="${O}" stroke-width="1.2"/>
+  <path d="M${cx - 10} ${cy}h20M${cx} ${cy - 10}v20" stroke="#fff" stroke-width="1.6" opacity=".8"/>`;
 
 export function machineStatus(m) {
   const x = machineSummary(m);
@@ -78,9 +126,11 @@ export const miniMachine = (color) => `<svg viewBox="0 0 24 32" aria-hidden="tru
   <rect x="4.5" y="10" width="15" height="9" rx="1" fill="#bfd6ee" stroke="${O}" stroke-width="1"/>
   <rect x="6" y="23" width="12" height="3.5" rx="1" fill="#4a5270"/></svg>`;
 
-export function townMap(s) {
-  const unlocked = new Set(s.unlockedLocations);
-  const areas = LOCATIONS.map((loc) => {
+export function townMap(s, rid = s.region || 'jp') {
+  const R = findRegion(rid);
+  const LOCS = R.locations;
+  const unlocked = new Set(unlockedIn(s, rid));
+  const areas = LOCS.map((loc) => {
     const a = AREA[loc.id];
     const [x, y, w, h] = a.r;
     const open = unlocked.has(loc.id);
@@ -91,7 +141,7 @@ export function townMap(s) {
       <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="none" stroke="${O}" stroke-width="2.4"/>
       ${open ? '' : `<circle cx="${x + w / 2}" cy="${y + h / 2 - 8}" r="15" fill="#fff" stroke="${O}" stroke-width="2"/>
         <path d="M${x + w / 2 - 6} ${y + h / 2 - 9}h12v9h-12zM${x + w / 2 - 4} ${y + h / 2 - 9}v-3a4 4 0 0 1 8 0v3" fill="none" stroke="${O}" stroke-width="2" stroke-linejoin="round"/>
-        <text x="${x + w / 2}" y="${y + h / 2 + 22}" text-anchor="middle" font-size="11" font-weight="900" fill="#fff">¥${num(loc.unlockCost)}</text>`}
+        <text x="${x + w / 2}" y="${y + h / 2 + 22}" text-anchor="middle" font-size="11" font-weight="900" fill="#fff">${fmtMoney(rid, loc.unlockCost)}</text>`}
     </g>`;
   }).join('');
 
@@ -103,7 +153,7 @@ export function townMap(s) {
 
   // 同じエリアに複数台あるときは横にずらす
   const perArea = {};
-  const pins = s.machines.map((m) => {
+  const pins = machinesIn(s, rid).map((m) => {
     const a = AREA[m.locationId] || AREA.residential;
     const i = (perArea[m.locationId] = (perArea[m.locationId] ?? -1) + 1);
     const [dx, dy] = PIN_OFFSETS[i % PIN_OFFSETS.length];
@@ -113,17 +163,17 @@ export function townMap(s) {
     return `<a class="pin st-${st.key} ${st.down ? 'is-down' : ''}" href="#machine-${m.id}" style="left:${(px / MAP_W) * 100}%;top:${(py / MAP_H) * 100}%" aria-label="${esc(m.name)}：${st.label}">
       <span class="pin-pulse"></span>
       <span class="pin-body">${miniMachine(m.color || '#4aa8f0')}<i>${st.down ? '!' : ''}</i></span>
-      <span class="pin-label">${esc(m.name)}<b>¥${num(today)}</b></span>
+      <span class="pin-label">${esc(m.name.replace(R.name, ''))}<b>${fmtMoney(rid, today)}</b></span>
     </a>`;
   }).join('');
 
-  const labels = LOCATIONS.map((loc) => {
+  const labels = LOCS.map((loc) => {
     const [x, y, , h] = AREA[loc.id].r;
-    return `<span class="area-label ${unlocked.has(loc.id) ? '' : 'locked'}" style="left:${((x + 6) / MAP_W) * 100}%;top:${((y + h - 6) / MAP_H) * 100}%">${esc(loc.name)}</span>`;
+    return `<span class="area-label ${unlocked.has(loc.id) ? '' : 'locked'}" style="left:${((x + 6) / MAP_W) * 100}%;top:${((y + h - 6) / MAP_H) * 100}%">${esc(loc.short || loc.name)}</span>`;
   }).join('');
 
   return `<div class="map">
-    <svg viewBox="0 0 ${MAP_W} ${MAP_H}" aria-hidden="true"><rect width="${MAP_W}" height="${MAP_H}" rx="16" fill="#eef1f6"/>${roads}${areas}</svg>
+    <svg viewBox="0 0 ${MAP_W} ${MAP_H}" aria-hidden="true"><rect width="${MAP_W}" height="${MAP_H}" rx="16" fill="${rid === 'jp' ? '#eef1f6' : '#f3ead6'}"/>${rid === 'jp' ? roads : roads.replace(/#c3cad6/g, '#b9c0cc')}${areas}</svg>
     ${labels}${pins}
   </div>`;
 }

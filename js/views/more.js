@@ -3,7 +3,7 @@ import { onSaveStatus, clearAll } from '../storage.js';
 import { yen, num, esc, fmtDateTime } from '../util.js';
 import { confirmDialog, toast } from '../ui.js';
 import { icon, ill } from '../icons.js';
-import { NOTIFY } from '../config.js';
+import { NOTIFY, APP_VERSION } from '../config.js';
 import { permission, requestPermission } from '../notify.js';
 import { pageHead } from './parts.js';
 import { getAudioPrefs, setAudioPrefs, se } from '../audio.js';
@@ -46,6 +46,7 @@ export function renderSettings(s) {
     </div>
   </section>
   <button class="btn danger wide" id="reset">${icon('trash')}データをリセット</button>
+  <p class="app-ver">バージョン ${APP_VERSION}</p>
   </div>`;
 }
 
