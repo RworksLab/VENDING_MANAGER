@@ -5,7 +5,7 @@
 
 export const SCHEMA_VERSION = 7;
 /** アプリのバージョン（設定画面に出す。大きな更新で上の桁を上げる） */
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.0.1';
 export const SAVE_KEY = 'vending-sim/save/v1';
 
 export const BALANCE = {

@@ -256,7 +256,7 @@ function showAnnounce(force = false) {
   wrap.innerHTML = `<div class="popup" role="dialog" aria-modal="true" aria-labelledby="an-title"><button type="button" class="popup-x" aria-label="閉じる">×</button><div class="announce">
     <div class="an-hero">${sceneSVG('waikiki', 'day', 'sunny').replace('class="scene-bg"', 'class="an-scene"').replace('viewBox="0 0 900 560" preserveAspectRatio="xMidYMax slice"', 'viewBox="0 120 900 360" preserveAspectRatio="xMidYMid slice"')}
       <span class="an-badge">${ill('hawaii', 'an-ic')}</span></div>
-    <small class="an-ver">バージョン ${APP_VERSION}　大型アップデート</small>
+    <small class="an-ver">バージョン 2.0.0　大型アップデート</small>
     <h2 class="an-title" id="an-title">ハワイ登場！</h2>
     <p class="an-lead">日本を飛び出して、ハワイの街でも自販機経営ができるようになりました。</p>
     <ul class="an-list">

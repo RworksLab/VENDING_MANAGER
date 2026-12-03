@@ -165,7 +165,6 @@ function renderJapan(s) {
 }
 
 // ---------- 実績と報酬 ----------
-let showAll = false;
 const fmtA = (x, v) => (x.unit === '円' ? yen(v) : `${num(v)}${x.unit}`);
 const achRow = (x, cur = 0) => `<li class="ach ${x.done ? 'done' : ''} ${x.claimed ? 'claimed' : ''}">
       <span class="ach-ic">${x.done ? ill('star') : ill('lock')}</span>
@@ -175,37 +174,38 @@ const achRow = (x, cur = 0) => `<li class="ach ${x.done ? 'done' : ''} ${x.claim
         : x.done ? `<button class="btn primary ach-btn" data-claim="${x.id}">${coin()}${yen(x.reward)}</button>`
           : `<span class="ach-rw">${coin()}${yen(x.reward)}</span>`}
     </li>`;
-const chHead = (c) => `<div class="ch-head ${c.locked ? 'locked' : ''}">
-    <span class="ch-no">第${c.no}章</span>
+const chHead = (c, open = false, badge = 0) => `<${c.locked ? 'div' : `button type="button" data-ch="${c.no}" aria-expanded="${open}"`} class="ch-head ${c.locked ? 'locked' : 'fold'} ${open ? 'open' : ''}">
+    <span class="ch-no">第${c.no}章${badge ? `<i class="badge">${badge}</i>` : ''}${c.locked ? '' : `<span class="ch-chev">${icon('back')}</span>`}</span>
     <b>${c.locked ? `${icon('lock')}` : ''}${esc(c.title)}</b>
     ${c.locked ? `<small>第${c.no - 1}章をすべて達成すると始まります（${c.total}個）</small>`
       : `<span class="ch-prog"><span class="bar thin"><i style="width:${Math.round((c.done / c.total) * 100)}%"></i></span><small>${c.done}/${c.total}</small></span>`}
     <span class="ch-rw">${icon('star')}クリア報酬：自販機の柄「${esc(c.reward.name)}」${c.rewardClaimed ? '<em>受取済</em>' : ''}</span>
-  </div>`;
+  </${c.locked ? 'div' : 'button'}>`;
 // 章をクリアしたときの報酬（限定カラー）
 const chClear = (c) => `<div class="ch-clear">
     <span class="ch-clear-art">${machineSVG({ name: '', modelId: 'standard', color: '#4aa8f0', pattern: c.reward.id, upgrades: {}, slots: Array.from({ length: 8 }, () => ({ item: null, stock: 0, price: 0 })) }, { compact: true })}</span>
     <span class="ch-clear-main"><small>第${c.no}章クリア！</small><b>自販機の柄「${esc(c.reward.name)}」</b><small>購入・塗り替えで選べるようになります</small></span>
     <button class="btn primary ch-clear-btn" data-claim-ch="${c.no}">受け取る</button>
   </div>`;
+// 章ごとに折りたたむ。はじめは今の章と、受け取れる報酬がある章だけ開く
+let openCh = null;
 function achievementsSection(s) {
   const { chapters, current } = chapterList(s);
   const list = achievementList(s);
   const order = (x) => (x.done && !x.claimed ? 0 : !x.done ? 1 : 2);
   const sort = (arr) => [...arr].sort((a, b) => order(a) - order(b) || b.value / b.goal - a.value / a.goal);
-  const claimable = list.filter((x) => x.done && !x.claimed).length;
-  // 受け取れる報酬は前の章のものも上に出す。それ以外はいまの章から
-  const ready = list.filter((x) => x.done && !x.claimed && x.chapter !== current.no);
-  const body = showAll
-    ? chapters.map((c) => `${chHead(c)}${c.locked ? '' : `<ul class="ach-list">${sort(c.items).map(achRow).join('')}</ul>`}`).join('')
-    : `${chHead(current)}<ul class="ach-list">${[...ready, ...sort(current.items).filter((x) => !x.claimed)].slice(0, 5).map((x) => achRow(x, current.no)).join('') || '<li class="muted">この章の実績をすべて受け取りました</li>'}</ul>`;
+  const ready = (c) => c.items.filter((x) => x.done && !x.claimed).length;
+  openCh ||= new Set(chapters.filter((c) => !c.locked && (c.no === current.no || ready(c))).map((c) => c.no));
+  const body = chapters.map((c) => {
+    const open = !c.locked && openCh.has(c.no);
+    return `${chHead(c, open, open ? 0 : ready(c))}${open ? `<ul class="ach-list">${sort(c.items).map((x) => achRow(x)).join('')}</ul>` : ''}`;
+  }).join('');
   const clears = chapters.filter((c) => c.cleared && !c.rewardClaimed);
-  const badge = claimable + clears.length;
+  const badge = list.filter((x) => x.done && !x.claimed).length + clears.length;
   return `<section class="wcard" id="ach">
     <h2 class="wtitle">${ill('star')}実績と報酬${badge ? `<i class="badge">${badge}</i>` : ''}</h2>
     ${clears.map(chClear).join('')}
     ${body}
-    <button class="btn ghost wide" id="ach-all">${showAll ? '閉じる' : 'すべての実績を見る'}</button>
   </section>`;
 }
 
@@ -218,9 +218,10 @@ export function mount(el) {
     const c = claimChapter(Number(b.dataset.claimCh));
     if (c) { se('success'); toast(`柄「${c.name}」を受け取りました`); }
   }));
-  el.querySelector('#ach-all')?.addEventListener('click', () => {
-    showAll = !showAll;
+  el.querySelectorAll('[data-ch]').forEach((b) => b.addEventListener('click', () => {
+    const no = Number(b.dataset.ch);
+    if (openCh.has(no)) openCh.delete(no); else openCh.add(no);
     el.querySelector('#ach').outerHTML = achievementsSection(getState());
     mount(el);
-  });
+  }));
 }
